@@ -10,7 +10,7 @@ export async function control(req,env,verify,starter,render){
  const j=state.job
  const save=async()=>!!await bucket.put('templates.json',JSON.stringify(state),{onlyIf:obj?{etagMatches:obj.etag}:{etagDoesNotMatch:'*'}})
  if(u.pathname==='/admin/hub'){
-  if(req.method==='GET')return send({job:j?{...j,phase:!active(j)&&phases.slice(0,4).includes(j.phase)?'timeout':j.phase}:null,version:state.current.version,previous:!!state.previous,source:state.source||env.RULES_URL,repository:env.RULES_REPO})
+  if(req.method==='GET')return send({job:j?{...j,phase:!active(j)&&phases.slice(0,4).includes(j.phase)?'timeout':j.phase}:null,version:state.current.version,previous:!!state.previous,source:state.source||env.RULES_URL,repository:env.RULES_REPO,upstream:env.HUB_UPSTREAM,upstreamBranch:env.HUB_BRANCH})
   if(req.method!=='POST')return send({},405)
   const x=await req.json()
   if(x.cancel&&active(j)&&x.cancel===j.task){j.phase='failed';return send({},await save()?200:409)}

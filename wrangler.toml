@@ -10,3 +10,6 @@ enabled = false
 [[r2_buckets]]
 binding = "CONFIG"
 bucket_name = "clash-config-hub-data"
+
+[build]
+command = 'node ui/build.mjs'

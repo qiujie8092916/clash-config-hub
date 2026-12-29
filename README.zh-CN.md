@@ -4,6 +4,14 @@
 
 每个用户只维护自己的 Fork。GitHub Actions 负责转换公开 INI，Cloudflare Worker 管理订阅和发布，私有 R2 保存个人配置及上一版模板。真实供应商地址只由用户自己的 Worker 和客户端使用。
 
+## 管理后台
+
+后台采用 shadcn/ui。供应商页面可集中编辑、启停和删除，点击「保存并发布」后才生效。分流规则页面可手动生成模板和恢复上一版。系统升级页面先检查提交差异，确认后再部署。实验室用于导入四种客户端快照。
+
+日常保存供应商不触发 GitHub Actions。仅在手动调度任务时输入限当前仓库的 GitHub 令牌，关闭弹窗后清除。Cloudflare 部署密钥只放在 GitHub Actions Secret。
+
+本地开发先运行 npm ci --ignore-scripts 和 npm run build。npm run bundle 将前端和 Worker 打包到一起，版本号取当前 Git 提交。组件许可见 ui/LICENSE.md。
+
 ## 首次接入
 
 1. Fork 包含本版源码的上游。确保个人 Fork 默认分支中有 .github/workflows/hub.yml，且上游存在同名分支。必要时复制全部分支，再设置个人 Fork 默认分支。在 Actions 页面审阅并启用工作流。当前支持个人账户。请在 Fork 时包含全部分支。若 Actions 中没有 Hub，请将自己 Fork 中包含本说明与 Hub 工作流的分支设为默认分支。

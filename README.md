@@ -4,6 +4,12 @@
 
 A self-hosted Worker manages HTTP providers and serves two private client profiles. The owner's GitHub Actions runner converts a public ACL4SSR-style INI with a checksum-pinned subconverter-ng binary. The runner never receives provider secrets. The Admin UI is in Chinese.
 
+## Admin console
+
+The self-hosted shadcn/ui console has four views. Providers stages edits before publishing. Rules generates templates and shows the active version. System compares the latest upstream revision with the deployed code and asks for confirmation. Lab imports experimental snapshots. A provider save never starts GitHub Actions. Download tokens and deployment credentials are separate. Enter a repository-scoped GitHub token only for a manual dispatch. The console clears it when the dialog closes.
+
+Run npm ci --ignore-scripts and npm run build before local development. npm run bundle builds the UI and Worker together using the current Git commit. The console bundles its dependencies locally. See ui/LICENSE.md for shadcn/ui attribution.
+
 ## Set up one personal fork
 
 1. Fork a repository containing this edition. The fork's default branch must include .github/workflows/hub.yml and have the same name as the corresponding upstream branch. Include all branches when forking. If Actions → Hub is missing, set the branch containing this README and the Hub workflow as the default in your own fork before continuing. Open **Actions** in the fork and enable the reviewed workflow. Personal accounts only.
