@@ -12,6 +12,11 @@ if(process.argv[2]==='serve'){
   cfg.dns.enable=false
   cfg['external-controller']='127.0.0.1:19090'
   // Local HTTP proxy doubles: only the slowest endpoint returns the requested status.
+  // Keep normal group checks away from public DNS in the offline namespace.
+  for(const group of cfg['proxy-groups'])if(group.type==='url-test'){
+    group.url='http://127.0.0.1:18888/check'
+    group.lazy=true
+  }
   const probe='http://probe.invalid/generate_204'
   const codes=[200,302,403,0,204]
   for(const [i,status] of codes.entries()){
@@ -65,17 +70,6 @@ if(process.argv[2]==='serve'){
     await wait(250)
   }
   assert.deepEqual(await stats(),[1,1,1])
-  const codes=[200,302,403,0,204]
-  let states
-  for(let i=0;i<50;i++){
-    const {providers}=await fetch(url+'/providers/proxies').then(r=>r.json())
-    states=codes.map((_,j)=>providers['mock'+j].proxies[0].extra?.['http://probe.invalid/generate_204'])
-    if((await list()).verify204.now==='status204' && states.every(s=>s?.history?.length))break
-    await wait(250)
-  }
-  assert.equal((await list()).verify204.now,'status204')
-  assert.deepEqual(states.map(s=>s?.alive),[false,false,false,false,true])
-  console.log('PASS 204 selected over 200, 302, 403 and timeout')
   assert.equal((await list())[manual].all.length,3)
   for(const [i,name] of ['wd-proxies','wd-proxies-standby','third'].entries()){
     const res=await fetch(url+'/providers/proxies/'+name,{method:'PUT',signal:AbortSignal.timeout(20000)})
@@ -90,4 +84,15 @@ if(process.argv[2]==='serve'){
     assert(p[manual].all.includes('HK-2'))
   }
   console.log('PASS independent refresh, failed source retains nodes')
+  const codes=[200,302,403,0,204]
+  let states
+  for(let i=0;i<50;i++){
+    const {providers}=await fetch(url+'/providers/proxies').then(r=>r.json())
+    states=codes.map((_,j)=>providers['mock'+j].proxies[0].extra?.['http://probe.invalid/generate_204'])
+    if((await list()).verify204.now==='status204' && states.every(s=>s?.history?.length))break
+    await wait(250)
+  }
+  assert.equal((await list()).verify204.now,'status204')
+  assert.deepEqual(states.map(s=>s?.alive),[false,false,false,false,true])
+  console.log('PASS 204 selected over 200, 302, 403 and timeout')
 }
