@@ -523,7 +523,8 @@ function Dashboard({ api, data, logout, toggle }) {
       up = hub.upstream || r.parent?.full_name,
       ref = hub.upstreamBranch || branch
     if (!repoRE.test(up)) throw Error('当前仓库没有可同步的上游。')
-    const next = (await commit(up, ref)).sha
+    const comparison = managed ? await api('actions', 'POST', { kind: 'inspect', sha, branch }) : null
+    const next = comparison?.next ?? (await commit(up, ref)).sha
     const current = await version()
     revision(current)
     if (next === current && (owner || sha === next)) {
@@ -533,7 +534,8 @@ function Dashboard({ api, data, logout, toggle }) {
     if (!owner && sha === next) throw Error('仓库已同步，请在 Actions 中运行 setup 完成部署。')
     const from = owner ? current : sha
     if (!/^[a-f0-9]{40}$/.test(from)) throw Error('未识别部署版本，请在 Actions 中核对。')
-    const cmp = await github(up + '/compare/' + from + '...' + next)
+    if (comparison && comparison.from !== from) throw Error('部署版本已变化，请刷新页面。')
+    const cmp = comparison ?? (await github(up + '/compare/' + from + '...' + next))
     if (cmp.status !== 'ahead') throw Error('提交历史存在分叉，请到 GitHub 核对。')
     const manual =
       !owner &&
@@ -552,7 +554,7 @@ function Dashboard({ api, data, logout, toggle }) {
       if (
         sha !== modal.sha ||
         branch !== modal.branch ||
-        (await commit(modal.up, modal.ref)).sha !== modal.next
+        (!managed && (await commit(modal.up, modal.ref)).sha !== modal.next)
       )
         throw Error('上游已更新，请关闭后重新检查。')
       task = modal.next

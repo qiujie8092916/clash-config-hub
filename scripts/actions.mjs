@@ -1,3 +1,4 @@
+import deployed from '../revision.mjs'
 const valid = (name) => /^[\w-]+\/[\w.-]+$/.test(name) && !name.includes('..') && !name.endsWith('/.')
 const sha = (s) => /^[a-f0-9]{40}$/.test(s)
 export function expiry(value, now = Date.now()) {
@@ -21,7 +22,7 @@ export async function actions(req, env, request = fetch) {
   const { repo, configured } = automation(env)
   if (!configured) return send({}, 412)
   const x = await req.json().catch(() => null)
-  if (!['test', 'build', 'sync', 'target'].includes(x?.kind)) return send({}, 400)
+  if (!['test', 'build', 'sync', 'target', 'inspect'].includes(x?.kind)) return send({}, 400)
   let expires
   async function get(path, body) {
     const res = await request('https://api.github.com/' + path, {
@@ -61,6 +62,23 @@ export async function actions(req, env, request = fetch) {
         r: { id: r.id, full_name: repo, parent: r.parent && { full_name: r.parent.full_name } },
       })
     if (x.sha !== revision || x.branch !== branch) return send({}, 409)
+    if (x.kind === 'inspect') {
+      const up = env.HUB_UPSTREAM || r.parent?.full_name
+      const from = env.HUB_UPSTREAM ? deployed : revision
+      if (!valid(up) || !sha(from)) return send({}, 409)
+      const next = await head(up, env.HUB_BRANCH || branch)
+      if (!sha(next)) return send({}, 409)
+      if (from === next) return send({ next, from })
+      const cmp = await get('repos/' + up + '/compare/' + from + '...' + next)
+      return send({
+        next,
+        from,
+        status: cmp.status,
+        total_commits: cmp.total_commits,
+        files:
+          cmp.files?.map(({ filename, previous_filename }) => ({ filename, previous_filename })) || [],
+      })
+    }
     if (x.kind === 'build') {
       const state = await (await env.CONFIG.get('templates.json'))?.json()
       const j = state?.job

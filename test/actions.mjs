@@ -19,6 +19,12 @@ async function mock(url, opts) {
     sent.push({ url, ...JSON.parse(opts.body) })
     return new Response(null, { status: 204 })
   }
+  if (url.endsWith('/parent/test/compare/' + sha + '...' + next))
+    return Response.json({
+      status: 'ahead',
+      total_commits: 1,
+      files: [{ filename: 'app', patch: 'omit' }],
+    })
   if (url.endsWith('/user')) return Response.json({ login: 'owner' })
   if (url.endsWith('/hub.yml')) return Response.json({ state: 'active' })
   if (url.endsWith('/main')) return Response.json({ sha: url.includes('parent/') ? next : sha })
@@ -59,6 +65,13 @@ assert.equal((await call('test', null, async () => new Response(null, { status: 
 assert.equal((await call('build', 'invalid')).status, 409)
 assert.equal((await call('sync', sha)).status, 409)
 assert.equal((await call('arbitrary')).status, 400)
+assert.deepEqual(await (await call('inspect')).json(), {
+  next,
+  from: sha,
+  status: 'ahead',
+  total_commits: 1,
+  files: [{ filename: 'app' }],
+})
 assert.equal(sent.length, 0)
 for (const [kind, task] of [
   ['build', 'job1'],
