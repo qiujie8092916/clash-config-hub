@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { actions, automation, expiry } from '../scripts/actions.mjs'
+assert.deepEqual(expiry('none'), { unlimited: true, warning: null })
+assert.equal(expiry(''), null)
+assert.equal(expiry('invalid'), null)
 const repo = 'owner/test',
   branch = 'main',
   sha = 'a'.repeat(40),

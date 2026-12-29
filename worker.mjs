@@ -70,8 +70,24 @@ export default {
       if(u.pathname==='/admin/hub'&&((req.method!=='GET'&&req.headers.get('Origin')!==u.origin)||!await allowed(req.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1],env.ADMIN_PASSWORD)))return reply(403)
       return await control(req,env,verify,starter,render)
     }
-    if(u.pathname==='/admin/actions'||u.pathname==='/admin/exports'){
+    if(u.pathname==='/admin/links'||u.pathname==='/admin/actions'||u.pathname==='/admin/exports'){
       if(req.headers.get('Origin')!==u.origin||!await allowed(req.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1],env.ADMIN_PASSWORD))return reply(403)
+      if(u.pathname==='/admin/links'){
+        if(req.method!=='POST')return reply(405)
+        const tokens=(env.DOWNLOAD_TOKENS||'').split(',').filter(t=>/^[a-zA-Z0-9_-]{32,}$/.test(t))
+        const x=await req.json().catch(()=>null)
+        if(!x)return reply(400)
+        const send=data=>Response.json(data,{headers})
+        if(x.list===true){
+          const obj=await env.CONFIG.get('exports.json')
+          const snapshot=obj?await obj.json():{}
+          const version=(await templatesState(env)).current.version
+          const ready=[snapshot.current,snapshot.previous].some(s=>s?.template===version)
+          return send({count:tokens.length,files:['mihomo.yaml','shadowrocket.conf',...(ready?extra:[])]})
+        }
+        if(!Number.isInteger(x.index)||!tokens[x.index]||!['mihomo.yaml','shadowrocket.conf',...extra].includes(x.file))return reply(400)
+        return send({url:u.origin+'/'+tokens[x.index]+'/'+x.file})
+      }
       if(u.pathname==='/admin/actions')return req.method==='POST'?await actions(req,env):reply(405)
       return await snapshots(req,env.CONFIG,(await templatesState(env)).current.version,reply)
     }

@@ -7,6 +7,8 @@ import { Switch } from './components/switch'
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from './components/dialog'
 import { cn } from './utils'
 import {
+  Link2,
+  Copy,
   Layers,
   Server,
   FlaskConical,
@@ -49,6 +51,7 @@ const nav = [
   ['系统升级', ArrowUpCircle],
   ['实验室', FlaskConical],
   ['授权设置', LockKeyhole],
+  ['订阅地址', Link2],
 ]
 const stages = ['waiting', 'start', 'converting', 'validating', 'published']
 const labels = ['排队', '获取规则', '转换', '校验', '已发布']
@@ -357,7 +360,7 @@ function client(token) {
       throw Error(
         {
           412: '请先配置 Worker 的 ACTIONS_TOKEN 和仓库名。',
-          424: '请检查 GitHub 令牌有效期、仓库所有者、Actions 权限及工作流启用状态。',
+          424: 'GitHub 授权不可用，请核对令牌是否失效、仓库所有者、Actions 权限和工作流状态。',
           502: 'GitHub 暂不可用，请先核对任务记录再重试。',
           400: '请检查仓库名称和公开 INI 地址。',
           403: '管理员密码无效或无操作权限。',
@@ -368,6 +371,124 @@ function client(token) {
       )
     return r.headers.get('content-type')?.includes('json') ? r.json() : r.text()
   }
+}
+function Links({ api, tell, run, busy }) {
+  const [list, update] = state(null),
+    [index, select] = state(0),
+    [visible, reveal] = state(null),
+    [problem, report] = state('')
+  useEffect(() => {
+    let mounted = true
+    api('links', 'POST', { list: true })
+      .then((data) => {
+        if (mounted) update(data)
+      })
+      .catch((e) => {
+        if (mounted) report(e.message)
+      })
+    return () => {
+      mounted = false
+    }
+  }, [api])
+  useEffect(() => {
+    if (!visible) return
+    const timer = setTimeout(() => reveal(null), 30000)
+    return () => clearTimeout(timer)
+  }, [visible])
+  if (problem) return <Message text={problem} />
+  if (!list) return <p>正在读取文件列表…</p>
+  if (!list.count) return <Message text="未配置有效的下载令牌，请检查 Worker 的 DOWNLOAD_TOKENS。" />
+  async function access(file, copy) {
+    const { url } = await api('links', 'POST', { index, file })
+    if (copy) {
+      try {
+        await navigator.clipboard.writeText(url)
+        tell('已复制 ' + file + ' 订阅地址。')
+      } catch {
+        throw Error('浏览器未允许复制，请点击查看后手动复制。')
+      }
+    } else reveal({ file, url })
+  }
+  return (
+    <section className={cn(card, 'grid min-w-0 gap-5 p-5 sm:p-6')}>
+      <h2 className={icon}>
+        <Link2 size={18} />
+        客户端订阅
+      </h2>
+      <p className="text-sm">
+        持有链接的人可以下载配置。请勿公开分享或交给在线转换网站。查看后 30 秒自动隐藏。
+      </p>
+      {list.count > 1 && (
+        <label>
+          下载令牌{' '}
+          <select
+            className="rounded-md border bg-background p-2"
+            value={index}
+            onChange={(e) => {
+              reveal(null)
+              select(Number(e.target.value))
+            }}
+          >
+            {Array.from({ length: list.count }, (_, n) => (
+              <option key={n} value={n}>
+                令牌 {n + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {list.files.map((file) => (
+        <div key={file} className="grid min-w-0 gap-3 border-t pt-4">
+          <div className={cell}>
+            <div className="grid gap-1">
+              <strong className="text-sm">{file}</strong>
+              <p className="text-xs">
+                {file === 'mihomo.yaml'
+                  ? 'Clash Verge / ClashX Meta · 含供应商订阅'
+                  : file === 'shadowrocket.conf'
+                    ? 'Shadowrocket · 在配置页导入，节点由手机管理'
+                    : '实验室快照'}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => (visible?.file === file ? reveal(null) : run(() => access(file, false)))}
+              >
+                {visible?.file === file ? (
+                  <>
+                    <EyeOff />
+                    隐藏
+                  </>
+                ) : (
+                  <>
+                    <Eye />
+                    查看
+                  </>
+                )}
+              </Button>
+              <Button disabled={busy} onClick={() => run(() => access(file, true))}>
+                <Copy />
+                复制地址
+              </Button>
+            </div>
+          </div>
+          {visible?.file === file && (
+            <Input
+              aria-label={file + ' 订阅地址'}
+              readOnly
+              value={visible.url}
+              onFocus={(e) => e.target.select()}
+            />
+          )}
+        </div>
+      ))}
+      {list.files.length === 2 && (
+        <p className="text-xs">其他客户端地址会在实验室上传匹配当前规则版本的快照后显示。</p>
+      )}
+    </section>
+  )
 }
 function Dashboard({ api, data, logout, toggle }) {
   const [tab, go] = state(0),
@@ -599,7 +720,9 @@ function Dashboard({ api, data, logout, toggle }) {
       } catch {}
       if (++times >= 96) {
         track(null)
-        fail('尚未确认部署结果，请查看 GitHub Actions 记录。')
+        fail(
+          '尚未确认部署结果，请查看 GitHub Actions 记录。若 Cloudflare 授权失效，请更新仓库部署密钥。',
+        )
         return
       }
       if (active.current) monitor.current = setTimeout(wait, 5000)
@@ -716,7 +839,7 @@ function Dashboard({ api, data, logout, toggle }) {
               </Icon>
             </div>
           </div>
-          <nav className="grid grid-cols-5 px-2 pb-2 lg:hidden">{navButtons}</nav>
+          <nav className="grid grid-cols-3 sm:grid-cols-6 px-2 pb-2 lg:hidden">{navButtons}</nav>
         </header>
         <main className="mx-auto grid grid-cols-1 max-w-[1100px] gap-6 px-4 py-7 sm:px-8 sm:py-10 xl:px-12">
           <div className={cell}>
@@ -730,6 +853,7 @@ function Dashboard({ api, data, logout, toggle }) {
                     '检查上游版本，审核变更后再部署。',
                     '使用本地导出的配置快照，支持四种额外客户端。',
                     '检查 GitHub 连接，管理生成和部署授权。',
+                    '复制成品配置链接，导入对应客户端。',
                   ][tab]
                 }
               </p>
@@ -758,6 +882,7 @@ function Dashboard({ api, data, logout, toggle }) {
                 </div>
               ),
           )}
+          {tab === 5 && <Links api={api} run={run} busy={busy} tell={tell} />}
           {tab === 4 && (
             <section className={cn(card, 'grid gap-5 p-5 sm:p-6')}>
               <div className={cell}>
@@ -790,7 +915,13 @@ function Dashboard({ api, data, logout, toggle }) {
                 <div className="grid gap-2 border-t pt-4 text-sm" key={label}>
                   <div className={cell}>
                     <strong>{label} 令牌</strong>
-                    <span>{item ? new Date(item.at).toLocaleString() + ' 到期' : '未记录到期时间'}</span>
+                    <span>
+                      {item?.unlimited
+                        ? '无固定到期日'
+                        : item
+                          ? new Date(item.at).toLocaleString() + ' 到期'
+                          : '未记录到期时间'}
+                    </span>
                   </div>
                   <p>
                     {i
@@ -816,8 +947,9 @@ function Dashboard({ api, data, logout, toggle }) {
                 </div>
               ))}
               <p className="text-xs">
-                到期时间按 Worker 中的 ACTIONS_TOKEN_EXPIRES 和 DEPLOY_TOKEN_EXPIRES
-                显示。续期后请同步更新 UTC 时间。登录后台时在到期前 30、7、1 天内提醒。
+                到期时间按 Worker 中的 ACTIONS_TOKEN_EXPIRES 和 DEPLOY_TOKEN_EXPIRES 显示。无固定到期日填
+                none，有限期填 UTC 时间。到期前 30、7、1 天内提醒。令牌仍可能被撤销，GitHub
+                连续一年未使用可能失效。测试连接只检查 GitHub，Cloudflare 授权在部署时验证。
               </p>
             </section>
           )}

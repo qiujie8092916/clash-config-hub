@@ -6,7 +6,7 @@
 
 ## 管理后台
 
-后台采用 shadcn/ui。供应商页面可集中编辑、启停和删除，点击「保存并发布」后才生效。分流规则页面可手动生成模板和恢复上一版。系统升级页面先检查提交差异，确认后再部署。实验室用于导入四种客户端快照。
+后台采用 shadcn/ui。供应商页面可集中编辑、启停和删除，点击「保存并发布」后才生效。分流规则页面可手动生成模板和恢复上一版。系统升级页面先检查提交差异，确认后再部署。实验室用于导入四种客户端快照。管理员在「订阅地址」中选择文件并复制私有链接。查看后 30 秒自动隐藏。请像保护密码一样保护这些链接。
 
 日常保存供应商不触发 GitHub Actions。授权设置页面可测试连接并查看到期提醒。Cloudflare 部署密钥只放在 GitHub Actions Secret。
 
@@ -18,7 +18,7 @@
 2. 在 Cloudflare 新建私有 R2 桶 clash-config-hub-data，确认 wrangler.toml 中的名称没有与其他资源冲突。在 Fork 的 Settings → Secrets and variables → Actions 中添加变量 CLOUDFLARE_ACCOUNT_ID 和密钥 CLOUDFLARE_API_TOKEN。仅授予目标账户 Workers 脚本编辑、帐户设置读取。该权限也可以修改同账户其他 Worker，建议独立账户并定期轮换。审查代码和工作流后运行 Actions → Hub → Run workflow → setup。核对 /version 对应提交。同步成功后会自动部署，失败可排查后重新运行 setup。
 3. 在 Worker 加密 Secret 中设置 ADMIN_PASSWORD 和 DOWNLOAD_TOKENS。分别生成至少 32 位随机字母、数字、短横线或下划线，多个下载令牌用英文逗号分隔。旧发布密钥留空。
 4. 打开 https://你的域名/admin ，先添加并保存至少一个返回 Clash proxies 列表的 HTTPS 供应商。同名节点可按供应商设置不同前缀。保存只校验格式。
-5. 打开 [GitHub 细粒度授权页](https://github.com/settings/personal-access-tokens/new?name=clash-config-hub&actions=write)，只选自己的 Fork，授予 Actions 读写和必要的 Metadata 只读，设置较短有效期。在自己的 Worker 中设置 ACTIONS_REPO（所有者/仓库名）和加密的 ACTIONS_TOKEN，在后台「授权设置」测试连接。测试仅核对所有者和工作流状态，未测试写权限。配置后管理员可直接触发 hub.yml。未配置时仍可临时填入令牌，由浏览器直连 GitHub。不再使用时请在 GitHub 撤销。可在 Worker 里记录 ACTIONS_TOKEN_EXPIRES 和 DEPLOY_TOKEN_EXPIRES，使用 UTC 时间，例如 2027-03-01T00:00:00Z。打开后台时会在剩余 30、7、1 天内提醒。到期时间需要手动维护，续期后请同步更新。
+5. 打开 [GitHub 细粒度授权页](https://github.com/settings/personal-access-tokens/new?name=clash-config-hub&actions=write)，只选自己的 Fork，授予 Actions 读写和必要的 Metadata 只读，设置较短有效期。在自己的 Worker 中设置 ACTIONS_REPO（所有者/仓库名）和加密的 ACTIONS_TOKEN，在后台「授权设置」测试连接。测试仅核对所有者和工作流状态，未测试写权限。配置后管理员可直接触发 hub.yml。未配置时仍可临时填入令牌，由浏览器直连 GitHub。不再使用时请在 GitHub 撤销。可在 Worker 里记录 ACTIONS_TOKEN_EXPIRES 和 DEPLOY_TOKEN_EXPIRES，使用 UTC 时间，例如 2027-03-01T00:00:00Z。打开后台时会在剩余 30、7、1 天内提醒。无固定到期日填 none，未设置表示未知。令牌仍可能被撤销，GitHub 个人令牌连续一年未使用会被撤销。到期时间需要手动维护，续期后请同步更新。
 6. 选择预设或粘贴无凭据、无查询参数、不重定向的 HTTPS 公开 INI。点击「生成并发布」，等待「已发布」后刷新客户端。失败时继续提供上一版。「恢复上一版模板」可交换最近两版模板，供应商独立回退。
 7. Mihomo 导入 https://你的域名/下载令牌/mihomo.yaml ，由客户端各自更新供应商。Shadowrocket 在应用中单独添加节点，在配置页下载 https://你的域名/下载令牌/shadowrocket.conf 。
 

@@ -2,6 +2,7 @@ import deployed from '../revision.mjs'
 const valid = (name) => /^[\w-]+\/[\w.-]+$/.test(name) && !name.includes('..') && !name.endsWith('/.')
 const sha = (s) => /^[a-f0-9]{40}$/.test(s)
 export function expiry(value, now = Date.now()) {
+  if (value === 'none') return { unlimited: true, warning: null }
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(value) || !Number.isFinite(Date.parse(value)))
     return null
   const days = Math.ceil((Date.parse(value) - now) / 86400000)
