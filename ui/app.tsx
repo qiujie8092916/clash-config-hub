@@ -805,7 +805,7 @@ function Dashboard({ api, data, logout, toggle }) {
                     >
                       管理令牌
                     </Ext>
-                    {i && repoRE.test(repo) && (
+                    {i === 1 && repoRE.test(repo) && (
                       <Ext href={'https://github.com/' + repo + '/settings/secrets/actions'}>
                         仓库密钥
                       </Ext>
