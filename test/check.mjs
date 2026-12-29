@@ -4,6 +4,7 @@ import {Miniflare} from 'miniflare'
 import {build} from 'esbuild'
 import {parse} from 'yaml'
 import {readFileSync,writeFileSync} from 'node:fs'
+import './actions.mjs'
 import {randomBytes,createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 const read=p=>readFileSync(p,'utf8')
@@ -44,6 +45,9 @@ const sign=({version,...payload})=>({version:createHash('sha256').update(JSON.st
 try{
   await get('mihomo.yaml',503)
   const auth={authorization:'Bearer '+login,origin:'https://offline.test'}
+  await request('admin/actions',403,{method:'POST',headers:{...auth,origin:'https://other.test'}})
+  await request('admin/actions',403,{method:'POST',headers:{origin:auth.origin}})
+  await request('admin/actions',412,{method:'POST',headers:auth})
   const blank=JSON.parse(await request('admin/data',200,{headers:auth}))
   assert.deepEqual(blank.providers,[])
   const first={method:'PUT',headers:{...auth,'if-match':blank.etag},body:JSON.stringify(make(1))}

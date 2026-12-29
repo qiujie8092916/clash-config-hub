@@ -1,3 +1,4 @@
+import {automation} from './actions.mjs'
 import {createRemoteJWKSet,jwtVerify} from 'jose'
 const issuer='https://token.actions.githubusercontent.com'
 const jwks=createRemoteJWKSet(new URL(issuer+'/.well-known/jwks'))
@@ -10,7 +11,7 @@ export async function control(req,env,verify,starter,render){
  const j=state.job
  const save=async()=>!!await bucket.put('templates.json',JSON.stringify(state),{onlyIf:obj?{etagMatches:obj.etag}:{etagDoesNotMatch:'*'}})
  if(u.pathname==='/admin/hub'){
-  if(req.method==='GET')return send({job:j?{...j,phase:!active(j)&&phases.slice(0,4).includes(j.phase)?'timeout':j.phase}:null,version:state.current.version,previous:!!state.previous,source:state.source||env.RULES_URL,repository:env.RULES_REPO,upstream:env.HUB_UPSTREAM,upstreamBranch:env.HUB_BRANCH})
+  if(req.method==='GET')return send({automation:automation(env),job:j?{...j,phase:!active(j)&&phases.slice(0,4).includes(j.phase)?'timeout':j.phase}:null,version:state.current.version,previous:!!state.previous,source:state.source||env.RULES_URL,repository:env.RULES_REPO,upstream:env.HUB_UPSTREAM,upstreamBranch:env.HUB_BRANCH})
   if(req.method!=='POST')return send({},405)
   const x=await req.json()
   if(x.cancel&&active(j)&&x.cancel===j.task){j.phase='failed';return send({},await save()?200:409)}
@@ -26,7 +27,7 @@ export async function control(req,env,verify,starter,render){
     return send({},await save()?200:409)
   }
   if(!/^[a-zA-Z0-9-]+\/[\w.-]+$/.test(x.repo)||!/^\d+$/.test(x.id)||!/^\w[\w.-]*$/.test(x.branch)||!/^[0-9a-f]{40}$/.test(x.sha))return send({},400)
-  if(env.RULES_REPO&&x.repo!==env.RULES_REPO)return send({},403)
+  if(automation(env).repo&&x.repo!==automation(env).repo)return send({},403)
   const src=new URL(x.url)
   if(src.protocol!=='https:'||src.username||src.password||src.port||src.hash||src.search||!src.hostname.includes('.')||/^[\d.]+$/.test(src.hostname)||src.origin===u.origin)return send({},400)
   state.job={phase:'waiting',task:crypto.randomUUID(),at:Date.now(),repo:x.repo,id:String(x.id),branch:x.branch,sha:x.sha,url:src.href}

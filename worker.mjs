@@ -1,6 +1,7 @@
 import revision from './revision.mjs'
 import {snapshots,extra} from './scripts/snapshots.mjs'
 import {hook} from './scripts/hook.mjs'
+import {actions} from './scripts/actions.mjs'
 import {control} from './scripts/jobs.mjs'
 import {check,validate,render,sources} from './scripts/render.mjs'
 import starter from './starter.json'
@@ -69,8 +70,9 @@ export default {
       if(u.pathname==='/admin/hub'&&((req.method!=='GET'&&req.headers.get('Origin')!==u.origin)||!await allowed(req.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1],env.ADMIN_PASSWORD)))return reply(403)
       return await control(req,env,verify,starter,render)
     }
-    if(u.pathname==='/admin/exports'){
+    if(u.pathname==='/admin/actions'||u.pathname==='/admin/exports'){
       if(req.headers.get('Origin')!==u.origin||!await allowed(req.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1],env.ADMIN_PASSWORD))return reply(403)
+      if(u.pathname==='/admin/actions')return req.method==='POST'?await actions(req,env):reply(405)
       return await snapshots(req,env.CONFIG,(await templatesState(env)).current.version,reply)
     }
     if(u.pathname==='/admin/data'){

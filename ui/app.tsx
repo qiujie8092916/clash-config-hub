@@ -48,6 +48,7 @@ const nav = [
   ['分流规则', Route],
   ['系统升级', ArrowUpCircle],
   ['实验室', FlaskConical],
+  ['授权设置', LockKeyhole],
 ]
 const stages = ['waiting', 'start', 'converting', 'validating', 'published']
 const labels = ['排队', '获取规则', '转换', '校验', '已发布']
@@ -355,6 +356,9 @@ function client(token) {
     if (!r.ok)
       throw Error(
         {
+          412: '请先配置 Worker 的 ACTIONS_TOKEN 和仓库名。',
+          424: '请检查 GitHub 令牌有效期、仓库所有者、Actions 权限及工作流启用状态。',
+          502: 'GitHub 暂不可用，请先核对任务记录再重试。',
           400: '请检查仓库名称和公开 INI 地址。',
           403: '管理员密码无效或无操作权限。',
           409: '版本已变化或任务正在运行，请刷新后核对。',
@@ -384,6 +388,11 @@ function Dashboard({ api, data, logout, toggle }) {
     poll = useRef(),
     monitor = useRef(),
     lock = useRef(false)
+  const managed = hub.automation?.configured
+  const credentials = [
+    ['GitHub Actions', hub.automation?.github],
+    ['Cloudflare', hub.automation?.deploy],
+  ]
   const dirty = JSON.stringify(rows) !== JSON.stringify(saved.providers)
   const enabled = rows.filter((x) => x.enabled !== false).length
   const index = stages.indexOf(hub.job?.phase),
@@ -440,7 +449,7 @@ function Dashboard({ api, data, logout, toggle }) {
     if (!active.current) return
     info(h)
     if (init) {
-      repository(h.repository || h.job?.repo || '')
+      repository(h.automation?.repo || h.repository || h.job?.repo || '')
       source(h.source || h.job?.url || preset('Online'))
       revision(await version())
     }
@@ -501,6 +510,7 @@ function Dashboard({ api, data, logout, toggle }) {
   }
   const commit = (name, branch) => github(name + '/commits/' + encodeURIComponent(branch))
   async function target() {
+    if (managed) return api('actions', 'POST', { kind: 'target' })
     if (!repoRE.test(repo)) throw Error('请先填写 GitHub 仓库，例如 owner/repo。')
     const r = await github(repo + '/'),
       branch = r.default_branch
@@ -535,7 +545,7 @@ function Dashboard({ api, data, logout, toggle }) {
   }
   async function startJob() {
     const sync = modal.kind === 'sync'
-    if (!pat.trim()) throw Error('请输入此仓库的 GitHub Actions 令牌。')
+    if (!managed && !pat.trim()) throw Error('请输入此仓库的 GitHub Actions 令牌。')
     const { r, branch, sha } = await target()
     let task
     if (sync) {
@@ -556,10 +566,12 @@ function Dashboard({ api, data, logout, toggle }) {
       task = (await api('hub', 'POST', { repo, branch, sha, id: String(r.id), url })).task
     }
     try {
-      await github(repo + '/actions/workflows/hub.yml/dispatches', {
-        ref: branch,
-        inputs: { operation: sync ? 'sync' : 'build', task, worker: location.origin },
-      })
+      if (managed) await api('actions', 'POST', { kind: sync ? 'sync' : 'build', task, sha, branch })
+      else
+        await github(repo + '/actions/workflows/hub.yml/dispatches', {
+          ref: branch,
+          inputs: { operation: sync ? 'sync' : 'build', task, worker: location.origin },
+        })
     } catch (e) {
       if (!sync) await api('hub', 'POST', { cancel: task }).catch(() => {})
       throw e
@@ -617,11 +629,15 @@ function Dashboard({ api, data, logout, toggle }) {
   const repoInput = (
     <Field
       title="GitHub Actions 仓库"
-      tip={hub.repository ? '此仓库负责处理发布和部署任务。' : '填写你自己的 Fork，格式为 owner/repo。'}
+      tip={
+        hub.automation?.repo || hub.repository
+          ? '此仓库负责处理发布和部署任务。'
+          : '填写你自己的 Fork，格式为 owner/repo。'
+      }
     >
       <Input
         aria-label="GitHub Actions 仓库"
-        readOnly={!!hub.repository}
+        readOnly={!!hub.automation?.repo || !!hub.repository}
         value={repo}
         onChange={(e) => repository(e.target.value.trim())}
         placeholder="owner/repo"
@@ -698,7 +714,7 @@ function Dashboard({ api, data, logout, toggle }) {
               </Icon>
             </div>
           </div>
-          <nav className="grid grid-cols-4 px-2 pb-2 lg:hidden">{navButtons}</nav>
+          <nav className="grid grid-cols-5 px-2 pb-2 lg:hidden">{navButtons}</nav>
         </header>
         <main className="mx-auto grid grid-cols-1 max-w-[1100px] gap-6 px-4 py-7 sm:px-8 sm:py-10 xl:px-12">
           <div className={cell}>
@@ -711,6 +727,7 @@ function Dashboard({ api, data, logout, toggle }) {
                     '从公开 INI 生成 Mihomo 和 Shadowrocket 配置。',
                     '检查上游版本，审核变更后再部署。',
                     '使用本地导出的配置快照，支持四种额外客户端。',
+                    '检查 GitHub 连接，管理生成和部署授权。',
                   ][tab]
                 }
               </p>
@@ -724,6 +741,84 @@ function Dashboard({ api, data, logout, toggle }) {
             </div>
           )}
           {!modal && error && <Message text={error} />}
+          {credentials.map(
+            ([label, item]) =>
+              item?.warning != null && (
+                <div
+                  role="alert"
+                  key={label}
+                  className="rounded-lg border border-amber-500 bg-amber-500/10 p-3 text-sm"
+                >
+                  {label} 令牌{item.days ? '将在 ' + item.days + ' 天内到期' : '已到期'}。
+                  <button className="underline" onClick={() => change(4)}>
+                    查看授权设置
+                  </button>
+                </div>
+              ),
+          )}
+          {tab === 4 && (
+            <section className={cn(card, 'grid gap-5 p-5 sm:p-6')}>
+              <div className={cell}>
+                <h2 className={icon}>
+                  <Workflow size={18} />
+                  GitHub Actions
+                </h2>
+                <Badge variant="secondary">{managed ? '已配置' : '临时授权'}</Badge>
+              </div>
+              <p className="text-sm">
+                {managed
+                  ? repo + ' · 生成规则和确认升级时由 Worker 调度。'
+                  : '在 Worker 设置中添加 ACTIONS_REPO（所有者/仓库名）和加密的 ACTIONS_TOKEN。未设置时每次手动输入令牌。'}
+              </p>
+              {managed && (
+                <Button
+                  className="w-fit"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await api('actions', 'POST', { kind: 'test' })
+                      tell('连接正常，已核对仓库所有者和工作流状态，未触发任务。')
+                    })
+                  }
+                >
+                  测试连接
+                </Button>
+              )}
+              {credentials.map(([label, item], i) => (
+                <div className="grid gap-2 border-t pt-4 text-sm" key={label}>
+                  <div className={cell}>
+                    <strong>{label} 令牌</strong>
+                    <span>{item ? new Date(item.at).toLocaleString() + ' 到期' : '未记录到期时间'}</span>
+                  </div>
+                  <p>
+                    {i
+                      ? '仅用于部署。更换密钥后请同步更新仓库的 CLOUDFLARE_API_TOKEN。'
+                      : '仅授权目标仓库的 Actions 读写及 Metadata 只读。更换后更新 Worker 的 ACTIONS_TOKEN。'}
+                  </p>
+                  <div className="flex flex-wrap gap-4">
+                    <Ext
+                      href={
+                        i
+                          ? 'https://dash.cloudflare.com/profile/api-tokens'
+                          : 'https://github.com/settings/personal-access-tokens'
+                      }
+                    >
+                      管理令牌
+                    </Ext>
+                    {i && repoRE.test(repo) && (
+                      <Ext href={'https://github.com/' + repo + '/settings/secrets/actions'}>
+                        仓库密钥
+                      </Ext>
+                    )}
+                  </div>
+                </div>
+              ))}
+              <p className="text-xs">
+                到期时间按 Worker 中的 ACTIONS_TOKEN_EXPIRES 和 DEPLOY_TOKEN_EXPIRES
+                显示。续期后请同步更新 UTC 时间。登录后台时在到期前 30、7、1 天内提醒。
+              </p>
+            </section>
+          )}
           {tab === 0 && (
             <>
               <section className={cn(card, 'overflow-hidden')}>
@@ -1150,7 +1245,7 @@ function Dashboard({ api, data, logout, toggle }) {
               {kind === 'build' && (
                 <code className="break-all rounded-lg bg-surface p-3 text-xs">{url}</code>
               )}
-              {(kind === 'build' || kind === 'sync') && !manual && (
+              {(kind === 'build' || kind === 'sync') && !manual && !managed && (
                 <>
                   <Field
                     title="GitHub Actions 令牌"
