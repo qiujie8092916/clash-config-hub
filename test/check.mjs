@@ -1,4 +1,5 @@
 import './names.mjs'
+import {render} from '../scripts/render.mjs'
 import {Miniflare} from 'miniflare'
 import {build} from 'esbuild'
 import {parse} from 'yaml'
@@ -8,6 +9,17 @@ import assert from 'node:assert/strict'
 const read=p=>readFileSync(p,'utf8')
 const bundle=JSON.parse(read('dist/bundle.json'))
 const {providers}=JSON.parse(read('examples/providers.example.json'))
+const probe='https://www.gstatic.com/generate_204'
+const sample={desktop:{p:{type:'http','health-check':{enable:true,url:probe,interval:300}},
+  'proxy-groups':[{type:'url-test',url:probe.replace('https:','http:'),interval:600,tolerance:150},
+    {type:'url-test',url:'https://custom.invalid/check'}]}}
+const example=parse(render(sample,{providers}))
+for(const p of [example['proxy-groups'][0],...Object.values(example['proxy-providers']).map(v=>v['health-check'])]){
+  assert.deepEqual([p.url,p.lazy,p.timeout,p['expected-status']],[probe,false,5000,'204'])
+}
+assert.equal(example['proxy-groups'][0].interval,600)
+assert.equal(example['proxy-groups'][0].tolerance,150)
+assert.deepEqual(example['proxy-groups'][1],sample.desktop['proxy-groups'][1])
 const key=()=>randomBytes(32).toString('hex')
 const pub=key(),admin=key(),client=key(),login=key()
 const {outputFiles}=await build({entryPoints:['worker.mjs'],bundle:true,platform:'browser',format:'esm',write:false})

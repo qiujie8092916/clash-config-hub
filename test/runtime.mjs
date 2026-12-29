@@ -11,11 +11,35 @@ if(process.argv[2]==='serve'){
   cfg.tun.enable=false
   cfg.dns.enable=false
   cfg['external-controller']='127.0.0.1:19090'
+  // Local HTTP proxy doubles: only the slowest endpoint returns the requested status.
+  const probe='http://probe.invalid/generate_204'
+  const codes=[200,302,403,0,204]
+  for(const [i,status] of codes.entries()){
+    const port=18100+i
+    http.createServer((req,res)=>{
+      if(!status)return
+      setTimeout(()=>{res.writeHead(status,status===302?{Location:'http://expired.invalid/'}:{});res.end()},status===204?120:1)
+    }).on('connect',(_req,socket)=>{
+      socket.on('error',()=>{})
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+      socket.once('data',()=>{
+        if(!status)return
+        const location=status===302?'Location: http://expired.invalid/\r\n':''
+        setTimeout(()=>socket.end('HTTP/1.1 '+status+' Test\r\n'+location+'Content-Length: 0\r\nConnection: close\r\n\r\n'),status===204?120:1)
+      })
+    }).listen(port,'127.0.0.1')
+    cfg['proxy-providers']['mock'+i]={
+      type:'inline',payload:[{name:'status'+status,type:'http',server:'127.0.0.1',port}],
+      'health-check':{enable:true,url:probe,'expected-status':'204',lazy:false,timeout:1000,interval:30}
+    }
+  }
+  cfg['proxy-groups'].push({name:'verify204',type:'url-test',use:codes.map((_,i)=>'mock'+i),
+    url:probe,'expected-status':'204',lazy:false,timeout:1000,interval:30,tolerance:50})
   for(const p of Object.values(cfg['rule-providers'])){
     fs.writeFileSync(dir+p.path,'DOMAIN,offline.invalid\n')
     p.url='http://127.0.0.1:18888/rules'
   }
-  Object.values(cfg['proxy-providers']).forEach((p,i)=>{
+  Object.values(cfg['proxy-providers']).filter(p=>p.type==='http').forEach((p,i)=>{
     p.url='http://127.0.0.1:18888/'+i
     p['health-check'].enable=false
   })
@@ -41,6 +65,17 @@ if(process.argv[2]==='serve'){
     await wait(250)
   }
   assert.deepEqual(await stats(),[1,1,1])
+  const codes=[200,302,403,0,204]
+  let states
+  for(let i=0;i<50;i++){
+    const {providers}=await fetch(url+'/providers/proxies').then(r=>r.json())
+    states=codes.map((_,j)=>providers['mock'+j].proxies[0].extra?.['http://probe.invalid/generate_204'])
+    if((await list()).verify204.now==='status204' && states.every(s=>s?.history?.length))break
+    await wait(250)
+  }
+  assert.equal((await list()).verify204.now,'status204')
+  assert.deepEqual(states.map(s=>s?.alive),[false,false,false,false,true])
+  console.log('PASS 204 selected over 200, 302, 403 and timeout')
   assert.equal((await list())[manual].all.length,3)
   for(const [i,name] of ['wd-proxies','wd-proxies-standby','third'].entries()){
     const res=await fetch(url+'/providers/proxies/'+name,{method:'PUT',signal:AbortSignal.timeout(20000)})

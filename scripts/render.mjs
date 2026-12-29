@@ -21,10 +21,19 @@ export function sources(input) {
   check(enabled.length)
   return enabled
 }
+// Apply only to the known 204 probe. Custom endpoints can require other status codes.
+function configureProbe(probe){
+  if(!probe || !/^https?:\/\/www\.gstatic\.com\/generate_204$/.test(probe.url))return
+  probe.url='https://www.gstatic.com/generate_204'
+  probe['expected-status']??='204'
+  probe.timeout??=5000
+  probe.lazy??=false
+}
 export function render(bundle,input){
   const cfg=structuredClone(bundle.desktop)
   const defaults=cfg.p
   check(defaults.type==='http')
+  configureProbe(defaults['health-check'])
   cfg['proxy-providers']=Object.fromEntries(sources(input).map(p=>{
     const v=structuredClone(defaults)
     v.url=p.url; v.path=p.path??('./proxies/'+p.name+'.yaml')
@@ -33,7 +42,10 @@ export function render(bundle,input){
     if(p.userAgent)v.header={...v.header,'User-Agent':[p.userAgent]}
     return [p.name,v]
   }))
-  for(const g of cfg['proxy-groups']) if(g.use) g.use=Object.keys(cfg['proxy-providers'])
+  for(const g of cfg['proxy-groups']){
+    if(g.use)g.use=Object.keys(cfg['proxy-providers'])
+    if(g.type==='url-test')configureProbe(g)
+  }
   return stringify(cfg,{lineWidth:0})
 }
 
