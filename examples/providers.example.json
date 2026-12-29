@@ -1,0 +1,23 @@
+{
+  "providers": [
+    {
+      "name": "wd-proxies",
+      "url": "https://one.invalid/sub?a=1&b=2",
+      "path": "./proxies/wd.yaml",
+      "prefix": "[Primary] "
+    },
+    {
+      "name": "wd-proxies-standby",
+      "url": "https://two.invalid/sub",
+      "path": "./proxies/wd-standby.yaml",
+      "prefix": "[Backup] "
+    },
+    {
+      "name": "third",
+      "url": "https://three.invalid/sub",
+      "enabled": false,
+      "interval": 3600,
+      "userAgent": "ClashMeta"
+    }
+  ]
+}

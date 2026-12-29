@@ -1,0 +1,10 @@
+node_modules/
+.local/
+dist/
+.dev.vars*
+!.dev.vars.example
+.env*
+*.dpapi
+.wrangler/
+providers.json
+!.gitignore
