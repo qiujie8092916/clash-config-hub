@@ -1,74 +1,37 @@
-# Clash Config Hub
+# Clash Config Hub · Fork 版
 
-[English](README.md) · [安全说明](SECURITY.md) · [MIT](LICENSE)
+[English](README.md) · [安全说明](SECURITY.md)
 
-用一份 ACL4SSR 风格的 INI 管理 Mihomo 与 Shadowrocket 的策略组和分流规则。一个 Cloudflare Worker 提供订阅下载与供应商管理页面，一个私有 R2 存储桶保存数据。每个使用者独立部署，无需自建服务器。
+每个用户只维护自己的 Fork。GitHub Actions 负责转换公开 INI，Cloudflare Worker 管理订阅和发布，私有 R2 保存个人配置及上一版模板。真实供应商地址只由用户自己的 Worker 和客户端使用。
 
-| 客户端 | 订阅路径 | 节点来源 |
-| --- | --- | --- |
-| Clash Verge Rev、ClashX Meta 等 Mihomo 客户端 | `/<token>/mihomo.yaml` | 客户端分别向各供应商更新 |
-| Shadowrocket | `/<token>/shadowrocket.conf` | 在手机首页自行添加供应商，配置仅包含策略和规则 |
+## 首次接入
 
-Worker 不代理流量，也不会主动拉取供应商订阅。桌面端要求上游提供 Mihomo 能读取的节点列表。下载的 YAML 包含供应商地址，**完整链接和文件都必须保密**。同一个下载凭据能访问两种格式。
+1. Fork 包含本版源码的上游。确保个人 Fork 默认分支中有 .github/workflows/hub.yml，且上游存在同名分支。必要时复制全部分支，再设置个人 Fork 默认分支。在 Actions 页面审阅并启用工作流。当前支持个人账户。请在 Fork 时包含全部分支。若 Actions 中没有 Hub，请将自己 Fork 中包含本说明与 Hub 工作流的分支设为默认分支。
+2. 在 Cloudflare 新建私有 R2 桶 clash-config-hub-data，确认 wrangler.toml 中的名称没有与其他资源冲突。在 Fork 的 Settings → Secrets and variables → Actions 中添加变量 CLOUDFLARE_ACCOUNT_ID 和密钥 CLOUDFLARE_API_TOKEN。仅授予目标账户 Workers 脚本编辑、帐户设置读取。该权限也可以修改同账户其他 Worker，建议独立账户并定期轮换。审查代码和工作流后运行 Actions → Hub → Run workflow → setup。核对 /version 对应提交。同步成功后会自动部署，失败可排查后重新运行 setup。
+3. 在 Worker 加密 Secret 中设置 ADMIN_PASSWORD 和 DOWNLOAD_TOKENS。分别生成至少 32 位随机字母、数字、短横线或下划线，多个下载令牌用英文逗号分隔。旧发布密钥留空。
+4. 打开 https://你的域名/admin ，先添加并保存至少一个返回 Clash proxies 列表的 HTTPS 供应商。同名节点可按供应商设置不同前缀。保存只校验格式。
+5. 打开 [GitHub 细粒度授权页](https://github.com/settings/personal-access-tokens/new?name=clash-config-hub&actions=write)，只选自己的 Fork，授予 Actions 读写和必要的 Metadata 只读，设置较短有效期。回到自己的可信后台填入 所有者/仓库名 和令牌。令牌仅由浏览器直连 GitHub，退出、离开页面或闲置超时后需重新填写。不再使用时请在 GitHub 撤销。
+6. 选择预设或粘贴无凭据、无查询参数、不重定向的 HTTPS 公开 INI。点击「生成并发布」，等待「已发布」后刷新客户端。失败时继续提供上一版。「恢复上一版模板」可交换最近两版模板，供应商独立回退。
+7. Mihomo 导入 https://你的域名/下载令牌/mihomo.yaml ，由客户端各自更新供应商。Shadowrocket 在应用中单独添加节点，在配置页下载 https://你的域名/下载令牌/shadowrocket.conf 。
 
-## 快速部署
+## 更新
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/qiujie8092916/clash-config-hub/tree/rm)
+点击「检查更新」后核对提交再确认。当前同步同名上游分支最新提交，不锁定 Release。碰到工作流变更或分支分叉时，请审查后在 GitHub 使用 Sync fork → Update branch，不要强制丢弃本地修改。代码同步与 Cloudflare 部署是两个状态，请另行核对部署结果。
 
-1. 开通 Cloudflare R2 和 workers.dev。点击部署按钮，检查导入的代码中包含 `wrangler.toml` 和 `worker.mjs`。向导不能识别当前版本时可使用下方命令部署。
-2. 确认 Worker 只绑定一个名为 `CONFIG` 的私有 R2。每套部署使用独立的桶，不要打开公共访问。
-3. 在 Workers & Pages → 你的 Worker → 设置 → 变量和机密中，以 **Secret** 类型分别添加管理员密码和下载凭据，然后部署生效。建议用密码管理器分别生成独立的 64 位十六进制随机值。
-4. 访问 `https://你的域名/admin`。使用管理员密码登录，点击「添加供应商」，填入标识与完整 HTTPS 地址，点击「保存并发布」。内置基础规则可以直接使用，无需先配置 Actions。
-5. 将上表路径中的 `<token>` 换成一个下载凭据，拼接到 Worker 的 HTTPS 域名后。桌面客户端新增远程配置，Shadowrocket 在「配置」中添加 URL。若供应商限制更新时段，客户端获取节点前先打开更新开关。
+## 自动更新
 
-| Secret | 用途 |
-| --- | --- |
-| `ADMIN_PASSWORD` | 后台密码，使用不含空格的 ASCII 字符 |
-| `DOWNLOAD_TOKENS` | 下载凭据，多个用英文逗号分隔，不加空格。单个至少 32 位，只用字母、数字、下划线和短横线 |
-| `PUBLISH_TOKEN` | 可选，允许受信任的工作流发布模板 |
-| `PROVIDER_TOKEN` | 可选，兼容独立写入供应商的 API，只用管理页面时留空 |
+只有你能管理的公开 GitHub 规则仓库才可以添加推送通知。其他公开地址可直接在后台填写后手动生成。配置 3 个 Worker 加密 Secret。
 
-### 命令行部署
+* ACTIONS_TOKEN 仅授权个人 Fork 的 Actions 读写，使用短有效期，到期前续期。后台手动输入的令牌与此处独立。
+* HOOK_SECRET 为 32 字节或以上随机值的十六进制字符串，和来源仓库 Webhook 的密钥保持一致。
+* HOOK_CONFIG 示例为 {"repo":"owner/fork","branch":"main","source":"owner/public-rules","ref":"main","path":"rules.ini"}。branch 填 Fork 默认分支，ref 填规则仓库分支。仅支持简单分支名和英文数字等安全路径。
 
-使用 Node 22、npm 和 Wrangler 4。在项目目录下执行。若修改了 `wrangler.toml` 中的桶名，创建命令也要同步调整。
+在来源仓库 Settings → Webhooks 添加 https://你的域名/webhook，选 application/json、Push、启用 TLS 校验。202 表示已调度，204 表示忽略或重复。以后台「已发布」为准。手动任务占用时可能返回 409，结束后手动重新投递。新推送可替代未结束的旧自动任务。外部列表内容变更不会触发 INI 更新。
 
-```sh
-npm ci --ignore-scripts
-npx wrangler@4 login
-npx wrangler@4 r2 bucket create clash-config-hub-data
-npx wrangler@4 deploy
-npx wrangler@4 secret put ADMIN_PASSWORD
-npx wrangler@4 secret put DOWNLOAD_TOKENS
-```
+## 实验性功能 · 四种本地快照
 
-按提示分别输入密钥，切勿写进仓库。
+Surge、Loon、Quantumult X、sing-box 需要节点和规则快照。它们和后台的供应商启停独立，不能自动跟随。节点或规则发生变动后请重新导出。切勿提交节点文件或在 Actions 处理真实节点。
 
-## 日常维护
+在有 Node 22、Docker 的本机运行 npm ci --ignore-scripts。准备与线上相同的 rules.ini。按 scripts/job.sh 下载并校验 Linux amd64 版转换器，解压到 .local，执行其中的 docker 转换命令和 npm run templates。将具有唯一节点名的 Clash proxies 文件放在 .local/nodes.yaml。将所有外部列表按 URL 对应有序规则数组放入 .local/lists.json，格式如 {"https://example.org/a.list":["DOMAIN-SUFFIX,example.org"]}。仅支持 DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD、IP-CIDR、IP-CIDR6。实际使用必须提供完整内容。执行 node scripts/export.mjs，检查产物，再到自己的后台上传含节点密码的 .local/export/profiles.json。合计上限 16 MB，服务器检查版本和基本结构。模板版本不匹配时返回 409。下载路径沿用令牌，文件名为 surge.conf、loon.conf、quantumult-x.conf、sing-box.json。
 
-- 为每家供应商设置唯一标识，可用 `[Primary] `、`[Backup] ` 等前缀区分同名节点。
-- 可修改地址、启停或删除来源，至少保留一个启用来源。高级设置可调整缓存路径、刷新间隔和 User-Agent。默认缓存路径为 `./proxies/<标识>.yaml`。
-- 保存时会检查格式并尝试渲染，不测试供应商是否可用。发布后在桌面端更新远程配置，改过 URL 的来源建议再刷新节点。
-- 「恢复上一版本」会交换当前和上一版供应商配置。旧地址可能仍保存在上一版，废弃凭据请在供应商侧撤销。出现并发冲突时重新加载再编辑。
-
-## 自动发布自定义规则
-
-1. 将完整项目放入自己管理的仓库并启用 GitHub Actions。配置密钥前请审查工作流。
-2. 参考 [rules.ini](rules.ini) 编辑规则。支持 HTTPS 规则列表、内联 GEOIP 和 FINAL、select 和 url-test、显式组引用或单个节点正则。保留一个不带筛选条件的动态组用于刷新测试，并保留兜底规则。参考 [Mihomo 测速组文档](https://wiki.metacubex.one/config/proxy-groups/url-test/)。
-3. 桌面 DNS、TUN 与供应商默认参数在 `templates/mihomo.yaml`，示例默认关闭 TUN。手机专属参数在 `templates/shadowrocket.conf`，默认选择在 `templates/defaults.json`。不要把私人网络设置提交到公开仓库。
-4. 在 Worker 和 GitHub Actions 两处配置相同的独立密钥 `PUBLISH_TOKEN`。GitHub 仓库变量 `CONFIG_ORIGIN` 填 Worker 的 HTTPS 源地址，末尾不带斜杠，`AUTO_PUBLISH` 填 `true`。
-5. 工作流仅在自己仓库的默认分支发布，请保护该分支。提交 INI 后，工作流通过隔离的 subconverter-ng 转换，核对规则顺序、分组和两端渲染，再用模拟节点测试独立刷新。通过后才更新 R2 模板，失败保留原版本。客户端自行下载外部规则集。
-6. 更新成功后刷新客户端。需要恢复规则时，撤销对应的规则改动并重新发布。供应商数据与模板独立。只有尚未发布模板时才使用内置示例。
-
-## 本地测试与排障
-
-准备 Bash、Docker 和 Node 22，依次执行 `npm ci --ignore-scripts`、`bash scripts/check.sh`。首次会下载依赖和固定版本镜像。若需要更新内置示例，用审核过的公开输入生成后将 `dist/bundle.json` 复制为 `starter.json`。不要提交含私人配置的生成文件。
-
-| 现象 | 排查方向 |
-| --- | --- |
-| 403 | 密钥类型、长度、空格和凭据是否匹配 |
-| 409 | 另一设备已保存，重新加载 |
-| 422 | URL、重名、路径、启用数量及模板有效性 |
-| 503 | CONFIG 绑定、模板和已保存供应商 |
-| 无节点 | 供应商更新开关、格式、客户端缓存 |
-
-原创代码采用 MIT。第三方工具、内核和外部规则集遵循各自许可证。项目不提供节点。
+筛选结果为空、缺少列表或不支持的格式可能终止导出。正则需兼容 JavaScript。sing-box 通过 reject 动作实现纯拒绝策略，混合选择组不提供可选 REJECT。不同客户端的协议支持与参数有差异，请在实际使用前核验。

@@ -1,3 +1,7 @@
+import revision from './revision.mjs'
+import {snapshots,extra} from './scripts/snapshots.mjs'
+import {hook} from './scripts/hook.mjs'
+import {control} from './scripts/jobs.mjs'
 import {check,validate,render,sources} from './scripts/render.mjs'
 import starter from './starter.json'
 import {page} from './scripts/admin.mjs'
@@ -51,14 +55,23 @@ export default {
  async fetch(req,env){
   try{
     const u=new URL(req.url)
-    if(u.protocol!=='https:'||u.search)return reply(400)
+    if(u.pathname==='/version')return reply(200,revision);if(u.protocol!=='https:'||u.search)return reply(400)
+    if(u.pathname==='/webhook')return await hook(req,env,starter)
     if(u.pathname==='/admin'||u.pathname==='/admin/'){
       if(req.method!=='GET')return reply(405)
       const nonce=crypto.randomUUID()
       return reply(200,page(nonce),'text/html',{
-        'Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        'Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self' https://api.github.com; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
         'X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow'
       })
+    }
+    if(u.pathname==='/admin/hub'||u.pathname.startsWith('/job/')){
+      if(u.pathname==='/admin/hub'&&((req.method!=='GET'&&req.headers.get('Origin')!==u.origin)||!await allowed(req.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1],env.ADMIN_PASSWORD)))return reply(403)
+      return await control(req,env,verify,starter,render)
+    }
+    if(u.pathname==='/admin/exports'){
+      if(req.headers.get('Origin')!==u.origin||!await allowed(req.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1],env.ADMIN_PASSWORD))return reply(403)
+      return await snapshots(req,env.CONFIG,(await templatesState(env)).current.version,reply)
     }
     if(u.pathname==='/admin/data'){
       const origin=req.headers.get('Origin')
@@ -80,13 +93,21 @@ export default {
       if(req.method!==(admin[2]?'POST':'PUT'))return reply(405)
       return await update(req,env,admin[1])
     }
-    const m=u.pathname.match(/^\/([a-zA-Z0-9_-]+)\/(mihomo\.yaml|shadowrocket\.conf)$/)
+    const m=u.pathname.match(/^\/([a-zA-Z0-9_-]+)\/(mihomo\.yaml|shadowrocket\.conf|surge\.conf|loon\.conf|quantumult-x\.conf|sing-box\.json)$/)
     if(!m)return reply(404)
     if(!['HEAD','GET'].includes(req.method))return reply(405)
     const tokens=(env.DOWNLOAD_TOKENS??'').split(',')
     if(!(await Promise.all(tokens.map(t=>allowed(m[1],t)))).some(Boolean))return reply(403)
     const mobile=m[2]==='shadowrocket.conf'
     const state=await templatesState(env)
+    if(extra.includes(m[2])){
+      const obj=await env.CONFIG.get('exports.json')
+      if(!obj)return reply(404)
+      const {current,previous}=await obj.json()
+      const chosen=[current,previous].find(x=>x?.template===state.current.version)
+      if(!chosen)return reply(409)
+      return reply(200,req.method==='HEAD'?null:chosen.files[m[2]],m[2].endsWith('.json')?'application/json':'text/plain',{'X-Template-Version':chosen.template})
+    }
     const input=mobile?null:(await (await env.CONFIG.get('providers.json')).json()).current
     for(const b of [state.current,state.previous]){
       if(!b)continue

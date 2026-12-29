@@ -49,7 +49,7 @@ export function render(bundle,input){
   return stringify(cfg,{lineWidth:0})
 }
 
-export function phone(cfg,base,defaults){
+export function phone(cfg,base,defaults,legacy=false){
   const names=new Set(cfg['proxy-groups'].map(g=>g.name))
   for(const name of Object.keys(defaults))check(names.has(name))
   const groups=cfg['proxy-groups'].map(g=>{
@@ -59,8 +59,7 @@ export function phone(cfg,base,defaults){
       check(g.url && g.interval && g.tolerance!==undefined)
       opts.push('url='+g.url,'interval='+g.interval,'tolerance='+g.tolerance)
     }
-    // Mixed select groups keep explicit choices, as in the original phone config.
-    if(g.use && !members.length){
+    if(g.use && !(legacy&&members.length)){
       const f=g.filter??'.*'
       opts.push('policy-regex-filter='+(f.startsWith('(?:') && f.endsWith(')') ? f.slice(3,-1):f))
     }else check(!g.filter)
@@ -72,7 +71,7 @@ export function phone(cfg,base,defaults){
   })
   const rules=cfg.rules.map(line=>{
     const [type,id,group]=line.split(',')
-    if(type==='RULE-SET')return 'RULE-SET,'+cfg['rule-providers'][id].url+','+group
+    if(type==='RULE-SET')return 'RULE-SET,'+cfg['rule-providers'][id].url+','+group+(line.endsWith(',no-resolve')?',no-resolve':'')
     if(type==='MATCH')return 'FINAL,'+id
     check(type==='GEOIP')
     return line
@@ -90,8 +89,8 @@ export function validate(b){
   check(c.rules.length>1 && c.rules.at(-1).startsWith('MATCH,'))
   for(const r of c.rules){
     const x=r.split(',')
-    check(valid(x.at(-1)))
+    check(valid(x.at(-1)==='no-resolve'?x.at(-2):x.at(-1)))
     if(x[0]==='RULE-SET')check(c['rule-providers'][x[1]].url.startsWith('https://'))
   }
-  check(!b.mobile.includes('[Proxy]') && b.mobile===phone(c,b.base,b.defaults))
+  check(!b.mobile.includes('[Proxy]') && (b.mobile===phone(c,b.base,b.defaults)||b.mobile===phone(c,b.base,b.defaults,true)))
 }

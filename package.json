@@ -1,1 +1,1 @@
-{"name":"clash-config-hub","private":true,"type":"module","scripts":{"build":"node scripts/build.mjs","test":"node test/check.mjs"},"dependencies":{"esbuild":"0.27.7","miniflare":"4.20260730.0","yaml":"2.9.1"}}
+{"name":"clash-config-hub","private":true,"type":"module","scripts":{"build":"node --check worker.mjs","templates":"node scripts/build.mjs","test":"node test/check.mjs"},"dependencies":{"esbuild":"0.27.7","jose":"6.3.1","miniflare":"4.20260730.0","yaml":"2.9.1"}}

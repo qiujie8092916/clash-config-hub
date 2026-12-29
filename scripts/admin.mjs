@@ -1,6 +1,7 @@
+import {panel,logic} from './panel.mjs'
 export function page(nonce){return String.raw`<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>供应商管理 · Mihomo</title>
+<title>配置管理 · Clash Config Hub</title>
 <style nonce="${nonce}">
 *{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#15283b;font:15px/1.6 system-ui,sans-serif}
 main{max-width:810px;margin:auto;padding:5vh 16px}small{letter-spacing:.14em;font-weight:bold;color:#087568}
@@ -19,7 +20,7 @@ details{margin-top:5px}summary{margin-bottom:10px}#edit{padding:0;border:0;backg
 <button class="primary">登录</button> <span>闲置 15 分钟自动退出</span></form>
 <form id="edit" hidden autocomplete="off">
 <div class="row"><strong class="grow" id="count"></strong><button type="button" id="reload">重新加载</button><button type="button" id="logout">退出</button></div>
-<p>仅影响桌面端配置。保存时校验格式，不连接供应商。客户端更新远程配置后生效。</p>
+${panel}<p>仅影响桌面端配置。保存时校验格式，不连接供应商。客户端更新远程配置后生效。</p>
 <section id="rows"></section><button type="button" id="add">＋ 添加供应商</button>
 </form>
 <footer><div id="notice" role="status"></div><div id="actions" hidden><div class="row"><button form="edit" class="primary" id="save">保存并发布</button><button id="undo">恢复上一版本</button></div></div></footer>
@@ -38,7 +39,7 @@ const $=id=>document.getElementById(id), rows=$('rows'), form=$('edit')
 let token='',etag='',dirty=false,timer,busy=false,gen=0
 function tell(text,error=false){$('notice').textContent=text;$('notice').className=error?'danger':''}
 function reset(){clearTimeout(timer);if(token)timer=setTimeout(()=>exit('已自动退出，请重新登录。'),900000)}
-function exit(msg=''){gen++;token=etag='';dirty=false;reset();rows.replaceChildren();$('password').value='';form.hidden=$('actions').hidden=true;$('login').hidden=false;tell(msg)}
+function exit(msg=''){stopHub();gen++;token=etag='';dirty=false;reset();rows.replaceChildren();$('password').value='';form.hidden=$('actions').hidden=true;$('login').hidden=false;tell(msg)}
 function count(){ $('count').textContent='已启用 '+rows.querySelectorAll(':checked').length+' / '+rows.children.length+' 个来源'}
 function mark(){dirty=true;tell('有未保存的更改');count()}
 function card(p){
@@ -86,14 +87,14 @@ async function run(method='GET'){
   if(gen!==session)return
   const state=await api('GET')
   if(gen!==session)return
-  etag=state.etag;rows.replaceChildren();state.providers.forEach(card);count();dirty=false
+  if(form.hidden)statusHub(true).catch(errHub);etag=state.etag;rows.replaceChildren();state.providers.forEach(card);count();dirty=false
   $('login').hidden=true;form.hidden=$('actions').hidden=false;$('undo').disabled=!state.previous
   tell(!result?'':result==='unchanged'?'配置未变更。':method==='POST'?'已恢复上一版本。':'已保存并发布，请在客户端更新配置。')
  }catch(e){if(gen===session){if(form.hidden){token='';reset()}tell(e instanceof TypeError?'网络异常，请重新加载确认保存状态。':e.message,true)}}
  finally{busy=false;form.inert=false;$('actions').inert=false}
 }
 $('login').onsubmit=e=>{e.preventDefault();if(busy)return;token=$('password').value.trim();$('password').value='';run()}
-form.oninput=mark;form.onsubmit=e=>{e.preventDefault();run('PUT')}
+form.oninput=e=>{if(rows.contains(e.target))mark()};form.onsubmit=e=>{e.preventDefault();run('PUT')}
 $('add').onclick=()=>{card({}).querySelector('[name=name]').focus();mark()}
 $('reload').onclick=()=>{if(!dirty||confirm('放弃未保存的更改？'))run()}
 $('logout').onclick=()=>{if(!dirty||confirm('放弃未保存的更改并退出？'))exit()}
@@ -101,4 +102,5 @@ $('undo').onclick=()=>{if(confirm('恢复上一版供应商配置并立即发布
 for(const event of ['pointerdown','keydown','input'])document.addEventListener(event,reset)
 window.addEventListener('pagehide',()=>exit())
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=true}})
+${logic}
 </script></html>`}
