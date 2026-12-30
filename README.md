@@ -6,6 +6,8 @@ A self-hosted Worker manages HTTP providers and serves private client profiles. 
 
 ## Admin console
 
+Refresh keeps the current login. A secure HttpOnly cookie identifies the session, which expires after 15 minutes of inactivity. Sign out on shared devices. Refresh discards unpublished edits. After a Worker upgrade or a change to a remote rule list, run 生成并发布 in 分流规则 to rebuild the profiles.
+
 The self-hosted shadcn/ui console has six views. Providers stages edits before publishing. Rules generates templates and shows the active version. System compares the latest upstream revision with the deployed code and asks for confirmation. Lab imports experimental snapshots. In Admin → 订阅地址, choose the client file and copy its private URL. Revealed URLs hide after 30 seconds. Administrators can retrieve download credentials through this page. A provider save never starts GitHub Actions. Download tokens and deployment credentials are separate. Authorization shows expiry reminders and tests GitHub connectivity without dispatching a workflow.
 
 Run npm ci --ignore-scripts and npm run build before local development. npm run bundle builds the UI and Worker together using the current Git commit. The console bundles its dependencies locally. See ui/LICENSE.md for shadcn/ui attribution.

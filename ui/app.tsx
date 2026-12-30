@@ -289,7 +289,7 @@ function Edit({ item, save, close }) {
 }
 function App() {
   const [mode, setMode] = state(theme),
-    [session, start] = state(null),
+    [session, start] = state(undefined),
     [msg, notice] = state(''),
     [busy, work] = state(false)
   useEffect(() => {
@@ -301,6 +301,34 @@ function App() {
       {mode === 'dark' ? <Sun /> : <Moon />}
     </Icon>
   )
+  function expired() {
+    start(null)
+    notice('会话已结束，请重新登录。')
+  }
+  async function restore(password) {
+    const api = client(expired)
+    await api('session', password ? 'POST' : 'PUT', null, null, password)
+    const data = await api('data')
+    start({ api, data })
+  }
+  useEffect(() => {
+    restore().catch((e) => {
+      start(null)
+      if (e.status !== 401) notice(e.message)
+    })
+    const signedOut = (e) => {
+      if (e.key === 'hub-signout') expired()
+    }
+    const recheck = (e) => {
+      if (e.persisted) location.reload()
+    }
+    window.addEventListener('pageshow', recheck)
+    window.addEventListener('storage', signedOut)
+    return () => {
+      window.removeEventListener('pageshow', recheck)
+      window.removeEventListener('storage', signedOut)
+    }
+  }, [])
   async function login(e) {
     e.preventDefault()
     const token = e.target.elements.password.value.trim()
@@ -308,22 +336,34 @@ function App() {
     work(true)
     notice('')
     try {
-      const api = client(token)
-      const data = await api('data')
-      start({ api, data })
+      await restore(token)
     } catch (e) {
       notice(e.message)
     } finally {
       work(false)
     }
   }
+  if (session === undefined) return <main className="grid min-h-dvh place-items-center">{spinner}</main>
   return session ? (
     <Dashboard
       {...session}
       toggle={toggle}
-      logout={(m) => {
-        notice(m || '')
-        start(null)
+      logout={async (m) => {
+        if (m) {
+          notice(m)
+          start(null)
+          return
+        }
+        start(undefined)
+        try {
+          await session.api('session', 'DELETE')
+          localStorage.setItem('hub-signout', String(Date.now()))
+          notice('')
+        } catch (e) {
+          notice(e.status === 401 ? '会话已结束。' : '无法确认退出，请关闭浏览器并检查网络。')
+        } finally {
+          start(null)
+        }
       }}
     />
   ) : (
@@ -368,15 +408,16 @@ function App() {
     </main>
   )
 }
-function client(token) {
-  return async (path, method = 'GET', data, etag) => {
+function client(expired) {
+  return async (path, method = 'GET', data, etag, password) => {
     const file = data instanceof File
     const r = await fetch('/admin/' + path, {
       method,
       redirect: 'error',
       cache: 'no-store',
       headers: {
-        Authorization: 'Bearer ' + token,
+        'X-Hub-Session': '1',
+        ...(password ? { Authorization: 'Bearer ' + password } : {}),
         ...(etag ? { 'If-Match': etag } : {}),
         ...(data ? { 'Content-Type': 'application/json' } : {}),
       },
@@ -384,6 +425,10 @@ function client(token) {
     }).catch(() => {
       throw Error('网络连接失败，请刷新确认实际状态。')
     })
+    if (r.status === 401) {
+      if (path !== 'session') expired()
+      throw Object.assign(Error('会话已结束，请重新登录。'), { status: 401 })
+    }
     if (!r.ok)
       throw Error(
         {
@@ -515,7 +560,7 @@ function Links({ api, tell, run, busy }) {
       ))}
       {list.files.length === 2 && (
         <p className="text-xs">
-          Surge 和 Loon 需先生成规则，默认复用主订阅地址。可在供应商的高级设置中分别指定专用地址。
+          尚无可用的 Surge 和 Loon 配置。请在「分流规则」中点击「生成并发布」，完成后重新打开订阅地址。若仍未显示，请检查公开列表校验结果和供应商地址格式。
         </p>
       )}
     </section>
@@ -560,20 +605,29 @@ function Dashboard({ api, data, logout, toggle }) {
       clean()
       logout('会话已结束，请重新登录。')
     }
-    const reset = () => {
+    let last = Date.now(), lastActivity = last
+    const reset = (event) => {
+      const now = Date.now()
+      if (now - lastActivity >= 900000) return expire()
+      lastActivity = now
+      if (event && now - last >= 30000) {
+        last = now
+        api('session', 'PUT').catch((e) => {
+          if (e.status === 401) expire()
+          else fail(e.message)
+        })
+      }
       clearTimeout(timer)
       timer = setTimeout(expire, 900000)
     }
     const events = ['keydown', 'pointerdown', 'input']
     for (const e of events) window.addEventListener(e, reset)
-    window.addEventListener('pagehide', expire)
     reset()
     refresh(true).catch((e) => fail(e.message))
     return () => {
       clean()
       clearTimeout(timer)
       for (const e of events) window.removeEventListener(e, reset)
-      window.removeEventListener('pagehide', expire)
     }
   }, [])
   useEffect(() => {

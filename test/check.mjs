@@ -58,6 +58,32 @@ try{
   await request('admin/links',405,{headers:auth})
   assert.deepEqual(JSON.parse(await links({list:true})),{count:1,files:['mihomo.yaml','shadowrocket.conf']})
   for(const file of ['mihomo.yaml','shadowrocket.conf'])assert.equal(JSON.parse(await links({file,index:0})).url,'https://offline.test/'+client+'/'+file)
+  const sessionHeaders={origin:auth.origin,'X-Hub-Session':'1'}
+  const loginSession=async()=>{
+    const r=await mf.dispatchFetch('https://offline.test/admin/session',{method:'POST',headers:{...sessionHeaders,...auth}})
+    assert.equal(r.status,204)
+    const cookie=r.headers.get('set-cookie')
+    for(const flag of ['HttpOnly','Secure','SameSite=Strict','Path=/admin'])assert(cookie.includes(flag))
+    assert(!cookie.includes(login))
+    return {...sessionHeaders,cookie:cookie.split(';')[0]}
+  }
+  await request('admin/session',403,{method:'POST',headers:sessionHeaders})
+  const browser=await loginSession()
+  await request('admin/data',200,{headers:browser})
+  await request('admin/data',403,{headers:{cookie:browser.cookie}})
+  await request('admin/session',403,{method:'PUT',headers:{...browser,origin:'https://elsewhere.invalid'}})
+  await request('admin/session',204,{method:'PUT',headers:browser})
+  await request('admin/links',200,{method:'POST',headers:browser,body:'{"list":true}'})
+  await request('admin/hub',200,{headers:browser})
+  await request('admin/session',204,{method:'DELETE',headers:browser})
+  await request('admin/data',401,{headers:browser})
+  await request('admin/session',401,{method:'PUT',headers:browser})
+  const second=await loginSession()
+  const sessions=await mf.getR2Bucket('CONFIG')
+  const savedSessions=await (await sessions.get('admin-sessions.json')).json()
+  assert(!JSON.stringify(savedSessions).includes(second.cookie.split('=')[1]))
+  await sessions.put('admin-sessions.json',JSON.stringify(savedSessions.map(x=>({...x,expires:1}))))
+  await request('admin/data',401,{headers:second})
   const blank=JSON.parse(await request('admin/data',200,{headers:auth}))
   assert.deepEqual(blank.providers,[])
   const first={method:'PUT',headers:{...auth,'if-match':blank.etag},body:JSON.stringify(make(1))}

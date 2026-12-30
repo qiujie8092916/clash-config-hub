@@ -1,3 +1,4 @@
+import {session} from './scripts/session.mjs'
 import {attachRules,advanceNative,available,storeRules,joinStream,targets} from './scripts/native.mjs'
 import revision from './revision.mjs'
 import {snapshots,extra} from './scripts/snapshots.mjs'
@@ -67,12 +68,14 @@ export default {
         'X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow'
       })
     }
+    if(['/admin/session','/admin/hub','/admin/data','/admin/links','/admin/actions','/admin/exports'].includes(u.pathname)){
+      const denied=await session(req,env,allowed,reply)
+      if(denied)return denied
+    }
     if(u.pathname==='/admin/hub'||u.pathname.startsWith('/job/')){
-      if(u.pathname==='/admin/hub'&&((req.method!=='GET'&&req.headers.get('Origin')!==u.origin)||!await allowed(req.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1],env.ADMIN_PASSWORD)))return reply(403)
       return await control(req,env,verify,starter,render)
     }
     if(u.pathname==='/admin/links'||u.pathname==='/admin/actions'||u.pathname==='/admin/exports'){
-      if(req.headers.get('Origin')!==u.origin||!await allowed(req.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1],env.ADMIN_PASSWORD))return reply(403)
       if(u.pathname==='/admin/links'){
         if(req.method!=='POST')return reply(405)
         const tokens=(env.DOWNLOAD_TOKENS||'').split(',').filter(t=>/^[a-zA-Z0-9_-]{32,}$/.test(t))
@@ -98,9 +101,6 @@ export default {
       return await snapshots(req,env.CONFIG,(await templatesState(env)).current.version,reply)
     }
     if(u.pathname==='/admin/data'){
-      const origin=req.headers.get('Origin')
-      if((origin && origin!==u.origin)||(!origin && req.method!=='GET'))return reply(403)
-      if(!await allowed(req.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1],env.ADMIN_PASSWORD))return reply(403)
       if(req.method==='GET'){
         const obj=await env.CONFIG.get('providers.json')
         if(!obj)return reply(200,JSON.stringify({providers:[],previous:false,etag:'"empty"'}),'application/json')
