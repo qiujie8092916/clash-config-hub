@@ -47,7 +47,8 @@
 ## 客户端与规则校验
 
 - mihomo.yaml 由客户端独立刷新节点。shadowrocket.conf 在配置页导入，节点由手机管理。两者使用同一版 INI，按序核对策略组、规则引用和最终策略。远程列表由客户端读取。
-- surge.conf 和 loon.conf 为实验性动态配置。在每个启用来源的高级设置分别填入该客户端支持的节点订阅，保存并下载新配置。Surge 使用 policy-path，Loon 使用 Remote Proxy 和 Remote Filter。Loon 请确保节点名唯一。缺少某端地址时不会产生该端的残缺动态配置。供应商只提供 Clash YAML 时请先确认兼容性。iOS 会忽略进程规则。
+- surge.conf 和 loon.conf 为实验性动态配置。先生成规则，两端默认复用每个启用供应商的主订阅地址。需要单独指定时，在「高级设置」填写对应客户端的专用地址。已有专用地址优先，清空后自动跟随主地址。保存并发布后，在客户端刷新配置。
+- [Surge 使用 policy-path](https://manual.nssurge.com/policy-groups/policy-including.html)，[Loon 使用远程订阅](https://nsloon.app/docs/Node/subscription/)和节点过滤。供应商需为对应客户端返回兼容的节点格式。保存时后台不会拉取或转换订阅，固定返回 Clash YAML 的地址可能无法直接使用。自定义 User-Agent 仅适用于 Mihomo。Loon 请确保节点名唯一。iOS 会忽略进程规则。
 - Actions 按顺序展开公开纯文本列表，保留重复项，转换端口和 FINAL，校验内容摘要后发布。支持 raw.githubusercontent.com、ruleset.skk.moe、ivelly.com。列表不可用、空白或语法不支持时保留上次动态规则，其他端可继续发布。确认某列表允许为空时，在自己的 INI 单独添加一行 **; hub-allow-empty=https://example.org/file.list**，换成真实完整 URL。只豁免这个地址的空内容。该选项不能绕过主机限制。修改第三方列表后需要重新生成。
 - Quantumult X、sing-box 仅供离线实验。每次只上传一个客户端快照，版本不匹配时拒绝使用。存在动态配置时优先使用动态配置。快照含节点凭据且不跟随供应商变更，勿公开。
 

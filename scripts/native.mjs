@@ -14,7 +14,7 @@ export function nativeHeader(file, groups, input) {
     return name
   }
   const ids = list.map((p, i) => {
-    const url = p[loon ? 'loonUrl' : 'surgeUrl']
+    const url = p[loon ? 'loonUrl' : 'surgeUrl'] || p.url
     check(typeof url === 'string' && !/[\s,"\\#]/.test(url) && new URL(url).protocol === 'https:')
     const name = reserve('HubSource' + (i + 1))
     if (loon) remotes.push(name + ' = ' + url + ',enabled=true')

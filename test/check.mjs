@@ -148,6 +148,12 @@ try{
   await put('templates',data)
   for(const n of [1,2,3]){
     const input=make(n)
+    await put('providers',input)
+    for(const file of ['surge.conf','loon.conf']){
+      const body=await get(file)
+      for(const p of input.providers)assert(body.includes(p.url+','))
+      assert.equal(body.split('[Rule]\n')[1],text)
+    }
     input.providers.forEach((p,i)=>Object.assign(p,{surgeUrl:'https://demo.invalid/s'+i,loonUrl:'https://demo.invalid/l'+i}))
     await put('providers',input)
     for(const file of ['surge.conf','loon.conf']){
@@ -159,9 +165,24 @@ try{
     }
     delete input.providers[0].loonUrl
     await put('providers',input)
-    await get('loon.conf',404)
-    await get('surge.conf')
+    const mixed=await get('loon.conf')
+    assert(mixed.includes(input.providers[0].url+','))
+    assert(!mixed.includes('demo.invalid/l0'))
+    if(n>1)assert(mixed.includes('demo.invalid/l1'))
+    assert((await get('surge.conf')).includes('demo.invalid/s0'))
+    input.providers[0].surgeUrl=''
+    input.providers[0].loonUrl=''
+    input.providers[0].url='https://changed.invalid/sub'
+    await put('providers',input)
+    for(const file of ['surge.conf','loon.conf'])assert((await get(file)).includes('changed.invalid/sub,'))
   }
+  // A raw comma cannot be embedded safely in a native profile. Keep snapshot fallback.
+  const unsafe=make(2)
+  unsafe.providers[0].url='https://demo.invalid/sub,extra'
+  unsafe.providers[0].surgeUrl='https://demo.invalid/safe'
+  await put('providers',unsafe)
+  await get('loon.conf',404)
+  assert((await get('surge.conf')).includes('demo.invalid/safe'))
   const snapshot=(files,status)=>request('admin/exports',status,{method:'PUT',headers:auth,body:JSON.stringify({template:data.version,files})})
   const loon='[Proxy]\n[Rule]\nFINAL,DIRECT'
   await snapshot({'loon.conf':loon},200)

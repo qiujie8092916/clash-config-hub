@@ -186,7 +186,7 @@ function validate(rows, requireEnabled = true) {
     if (!url || !/^https:\/\/[^/\s]+\/\S+$/.test(r.url) || url.username || url.password || url.hash)
       throw Error('请粘贴完整的 HTTPS 订阅链接。')
     for (const value of [r.surgeUrl, r.loonUrl]) {
-      if (value == null) continue
+      if (value == null || value === '') continue
       try {
         const u = new URL(value)
         if (!/^https:\/\//.test(value) || /[\s,"\\#]/.test(value) || u.username || u.password)
@@ -265,17 +265,21 @@ function Edit({ item, save, close }) {
         <summary className="font-medium">高级设置</summary>
         <div className="mt-4 grid gap-3">
           <p className="text-xs">
-            可选。每个启用的来源都需提供对应客户端支持的 HTTPS 节点订阅。保存时不拉取节点。
+            可选。Surge 和 Loon 默认使用主订阅地址。如果供应商要求专用格式，请在下方填写对应地址。保存时不拉取节点。
           </p>
-          <Secret label="Surge 节点地址" {...field('surgeUrl', 'Surge 节点地址', 'https://…')} />
-          <Secret label="Loon 节点地址" {...field('loonUrl', 'Loon 节点地址', 'https://…')} />
+          <Field title="Surge 专用地址（可选）">
+            <Secret label="Surge 专用地址" {...field('surgeUrl', 'Surge 专用地址', '留空复用主订阅地址')} />
+          </Field>
+          <Field title="Loon 专用地址（可选）">
+            <Secret label="Loon 专用地址" {...field('loonUrl', 'Loon 专用地址', '留空复用主订阅地址')} />
+          </Field>
           <Field title="缓存路径">
             <Input {...field('path', '缓存路径', './proxies/' + (r.name || '名称') + '.yaml')} />
           </Field>
           <Field title="更新间隔（秒）">
             <Input {...field('interval', '更新间隔', '使用模板默认值', { type: 'number', min: 1 })} />
           </Field>
-          <Field title="User-Agent">
+          <Field title="User-Agent（仅 Mihomo）">
             <Input {...field('userAgent', 'User-Agent', '使用模板默认值')} />
           </Field>
         </div>
@@ -511,7 +515,7 @@ function Links({ api, tell, run, busy }) {
       ))}
       {list.files.length === 2 && (
         <p className="text-xs">
-          Surge 和 Loon 需要先生成规则，再在每个启用供应商的高级设置中填写相应节点地址。
+          Surge 和 Loon 需先生成规则，默认复用主订阅地址。可在供应商的高级设置中分别指定专用地址。
         </p>
       )}
     </section>
