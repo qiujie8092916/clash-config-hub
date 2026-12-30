@@ -19,11 +19,45 @@ async function call(path, method, body, json = false) {
   })
   const result = await res.json()
   if (!res.ok || !result.success)
-    throw Error(method + ' ' + path + ' ' + res.status + ' ' + JSON.stringify(result.errors))
+    throw Error(
+      method + ' ' + path + ' ' + res.status + ' ' + result.errors.map((e) => e.code).join(','),
+    )
 }
 const settings = ['HUB_UPSTREAM', 'HUB_BRANCH', 'RULES_REPO', 'RULES_URL']
   .filter((k) => process.env[k])
   .map((name) => ({ name, type: 'plain_text', text: process.env[name] }))
+const fork = process.env.HUB_FORK
+if (fork) {
+  const res = await fetch(api + '/settings', {
+    redirect: 'error',
+    headers: { Authorization: 'Bearer ' + token },
+  })
+  const data = await res.json()
+  if (res.status === 404 && data.errors?.some((e) => e.code === 10007)) {
+    const password = process.env.ADMIN_PASSWORD
+    if (!/^[A-Za-z0-9_-]{32,128}$/.test(password || ''))
+      throw Error('Set a strong ADMIN_PASSWORD secret first')
+    settings.push(
+      { name: 'ADMIN_PASSWORD', type: 'secret_text', text: password },
+      { name: 'DOWNLOAD_TOKENS', type: 'secret_text', text: crypto.randomUUID().replaceAll('-', '') },
+      { name: 'ACTIONS_REPO', type: 'plain_text', text: fork },
+    )
+  } else {
+    const bindings = data.result?.bindings || []
+    const has = (name) => bindings.some((b) => b.type === 'secret_text' && b.name === name)
+    if (
+      !res.ok ||
+      !data.success ||
+      !has('ADMIN_PASSWORD') ||
+      !has('DOWNLOAD_TOKENS') ||
+      !bindings.some((b) => b.name === 'CONFIG' && b.bucket_name === bucket) ||
+      !bindings.some((b) => b.name === 'ACTIONS_REPO' && b.text === fork)
+    )
+      throw Error(
+        'Cannot verify existing Worker ownership or bindings. Check HUB_WORKER, HUB_BUCKET and ACTIONS_REPO.',
+      )
+  }
+}
 const form = new FormData()
 form.append(
   'metadata',

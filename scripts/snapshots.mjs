@@ -7,8 +7,9 @@ export async function snapshots(req,bucket,version,reply){
  try{
   const {template,files}=JSON.parse(raw)
   if(template!==version)return reply(409)
-  if(Object.keys(files).length!==4)throw Error()
-  for(const f of extra){
+  if(!Object.keys(files).length)throw Error()
+  for(const f of Object.keys(files)){
+   if(!extra.includes(f))throw Error()
    const s=files[f]
    if(typeof s!=='string'||!s.trim()||s.includes('\0'))throw Error()
    if(f==='sing-box.json'){
@@ -19,6 +20,7 @@ export async function snapshots(req,bucket,version,reply){
   const key='exports.json'
   const old=await bucket.get(key)
   const previous=old?(await old.json()).current:undefined
+  if(previous?.template===template)for(const [f,s] of Object.entries(previous.files))files[f]??=s
   const saved=await bucket.put(key,JSON.stringify({current:{template,files},previous}),{onlyIf:old?{etagMatches:old.etag}:{etagDoesNotMatch:'*'}})
   return reply(saved?200:409)
  }catch{return reply(422)}

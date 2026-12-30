@@ -10,6 +10,11 @@ export function sources(input) {
     check(/^\.\/proxies\/[a-zA-Z0-9_-]+\.yaml$/.test(path) && !paths.has(path.toLowerCase()) && !names.has(key))
     names.add(key); paths.add(path.toLowerCase())
     check(clean(p.url) && /^https:\/\/[^/\s]+\/\S+$/.test(p.url))
+    for(const field of ['surgeUrl','loonUrl'])if(p[field]!==undefined){
+      const v=new URL(p[field])
+      check(clean(p[field])&&/^https:\/\//.test(p[field])&&!/[\s,"\\#]/.test(p[field])&&!v.username&&!v.password)
+      if(field==='surgeUrl')check(!/[",\\]/.test(p.prefix||''))
+    }
     const u=new URL(p.url)
     check(!u.username && !u.password && !u.hash)
     check(p.enabled===undefined || typeof p.enabled==='boolean')

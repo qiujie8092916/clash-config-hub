@@ -45,6 +45,7 @@ fs.writeFileSync('.local/export.ini',lines.join('\n')+'\n')
 check(createHash('sha256').update(fs.readFileSync('.local/subconverter-ng')).digest('hex')==='59ab012b6606f594dfbbea73a369b3030fb9a2dc5f01c8a908460f2012631d22')
 const files={}
 for(const [target,file] of Object.entries({surge:'surge.conf',loon:'loon.conf',quanx:'quantumult-x.conf',singbox:'sing-box.json'})){
+ if(process.argv[2]&&target!==process.argv[2])continue
  const mount=path=>process.cwd()+'/.local/'+path+':/'+path+':ro'
  let out=execFileSync('docker',['run','--rm','--network','none','--cap-drop','ALL','--read-only','--security-opt=no-new-privileges','--memory','512m',
  ...['subconverter-ng','nodes.yaml','export.ini'].flatMap(p=>['-v',mount(p)]),'alpine:3.22','/subconverter-ng','convert','-target',target,'-config','/export.ini','-url','/nodes.yaml','-add-emoji=false'],{encoding:'utf8',maxBuffer:64*1024*1024,timeout:90000,stdio:['ignore','pipe','ignore']})
@@ -90,7 +91,8 @@ for(const [target,file] of Object.entries({surge:'surge.conf',loon:'loon.conf',q
   out=out.split(start)[0]+start+'\n'+members.join('\n')+'\n\n'+end+out.split(end)[1]
  }
  files[file]=out
+ fs.writeFileSync(dir+'/'+file+'.upload.json',JSON.stringify({template:bundle.version,files:{[file]:out}}),{mode:0o600})
 }
 for(const [file,text] of Object.entries(files))fs.writeFileSync(dir+'/'+file,text,{mode:0o600})
-fs.writeFileSync(dir+'/profiles.json',JSON.stringify({template:bundle.version,files}),{mode:0o600})
+check(Object.keys(files).length)
 console.log({nodes:names.length,groups:groups.length,rules:count,files:Object.keys(files)})

@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · [Security](SECURITY.md) · [MIT](LICENSE)
 
-A self-hosted Worker manages HTTP providers and serves two private client profiles. The owner's GitHub Actions runner converts a public ACL4SSR-style INI with a checksum-pinned subconverter-ng binary. The runner never receives provider secrets. The Admin UI is in Chinese.
+A self-hosted Worker manages HTTP providers and serves private client profiles. The owner's GitHub Actions runner converts a public ACL4SSR-style INI with a checksum-pinned subconverter-ng binary. The runner never receives provider secrets. The Admin UI is in Chinese.
 
 ## Admin console
 
@@ -10,19 +10,23 @@ The self-hosted shadcn/ui console has six views. Providers stages edits before p
 
 Run npm ci --ignore-scripts and npm run build before local development. npm run bundle builds the UI and Worker together using the current Git commit. The console bundles its dependencies locally. See ui/LICENSE.md for shadcn/ui attribution.
 
-## Set up one personal fork
+## Quick start
 
-1. Fork a repository containing this edition. The fork's default branch must include .github/workflows/hub.yml and have the same name as the corresponding upstream branch. Include all branches when forking. If Actions → Hub is missing, set the branch containing this README and the Hub workflow as the default in your own fork before continuing. Open **Actions** in the fork and enable the reviewed workflow. Personal accounts only.
-2. Create a private R2 bucket clash-config-hub-data. Verify the names in wrangler.toml are unused. In the Fork Settings → Secrets and variables → Actions, store CLOUDFLARE_ACCOUNT_ID as a variable and CLOUDFLARE_API_TOKEN as a secret. Limit this token to the target account, Workers Scripts Edit and Account Settings Read. This can modify other Workers in that account. Prefer an isolated account and rotate or revoke after use. Run Actions → Hub → Run workflow → setup once. Verify /version against the fork commit. Successful sync runs redeploy the reviewed code automatically. If deployment fails, inspect Actions and rerun setup. Review code and workflow changes before granting access.
-3. Configure ADMIN_PASSWORD and DOWNLOAD_TOKENS as independent encrypted Worker secrets. Use at least 32 random URL-safe characters for each. A comma separates multiple download tokens. Leave legacy publication secrets unset. Use HTTPS and the workers.dev hostname.
-4. Sign in at /admin. Add at least one HTTPS provider returning a Clash proxies list. Save providers before generating. The server validates syntax only. Use distinct prefixes to separate duplicate names.
-5. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new?name=clash-config-hub&actions=write) restricted to that fork, Actions read/write and required Metadata read. Choose a short expiry. Set ACTIONS_REPO (owner/repository) and ACTIONS_TOKEN (encrypted secret) on your own Worker. Test the connection in Admin → 授权设置. The test checks owner and workflow status without exercising write access. With both bindings set, administrators can trigger hub.yml without entering a token. Otherwise the dialog accepts a temporary token sent directly to GitHub. Revoke unused tokens. For reminders, record ACTIONS_TOKEN_EXPIRES and DEPLOY_TOKEN_EXPIRES on the Worker as UTC timestamps such as 2027-03-01T00:00:00Z. Update these on rotation. The console warns within 30, 7 and 1 days of expiry. Dates are manually recorded. Use none for a credential with no scheduled expiry. Missing values are treated as unknown. Tokens can still be revoked. A personal access token unused for a year can expire. Renewal is manual. Keep CLOUDFLARE_API_TOKEN exclusively in Actions secrets.
-6. Pick a preset or enter a public HTTPS INI without credentials, query or redirects. Click 生成并发布. Wait for 已发布. The Worker stores the last successful pair in one R2 object. Failed jobs preserve it. Refresh the client after publishing. 恢复上一版模板 swaps the last two templates independently of provider history.
+**[Fork](https://github.com/qiujie8092916/clash-config-hub/fork)** → **run setup once** → **open /admin**. Use a personal GitHub account. No local Docker installation is needed.
 
-| Path | Behavior |
-|---|---|
-| /<token>/mihomo.yaml | Clients independently refresh enabled providers |
-| /<token>/shadowrocket.conf | Add nodes inside the app. This profile contains policies and rules |
+1. Uncheck “Copy the default branch only”. In your fork, make the branch with this README and the [Hub workflow](.github/workflows/hub.yml) the default, keeping its upstream name. Review and enable Actions. If Hub is missing, check the default branch.
+2. Activate workers.dev and R2. Create a dedicated private bucket **clash-config-hub-data**. The default Worker name is **clash-config-hub**. Override either with Actions variables HUB_BUCKET and HUB_WORKER if needed. Use an empty bucket for a new installation.
+3. In Settings → Secrets and variables → Actions add the following. Restrict the Cloudflare token to Workers Scripts Edit and Account Settings Read on the target account. It can edit other Workers there. Prefer a dedicated account.
+
+| Type | Name | Value |
+|---|---|---|
+| Variable | CLOUDFLARE_ACCOUNT_ID | Account ID |
+| Secret | CLOUDFLARE_API_TOKEN | Deployment token, GitHub only |
+| Secret | ADMIN_PASSWORD | 32–128 random URL-safe letters, digits, underscores or hyphens |
+
+4. Actions → Hub → Run workflow → **setup**. First deployment binds the fork and bucket, sets the admin password and generates a separate private download key. Find the workers.dev URL in Cloudflare, compare /version with your commit and sign in at /admin. Keep the password in a password manager and remove ADMIN_PASSWORD from GitHub. Repeating setup preserves existing secrets. Existing deployments must have a matching ACTIONS_REPO and bucket.
+5. Add an HTTPS Clash proxy list under 供应商. Use different prefixes for duplicate node names. Save. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new?name=clash-config-hub&actions=write) for this fork only with Actions read/write and mandatory Metadata read. Store it as encrypted Worker secret **ACTIONS_TOKEN**. Test connectivity in 授权设置. This check does not dispatch a job. Optional expiry reminders use ACTIONS_TOKEN_EXPIRES and DEPLOY_TOKEN_EXPIRES with UTC timestamps or none. Rotate manually.
+6. In 分流规则 select a preset or paste a direct public HTTPS INI URL without credentials, query or redirects. Click 生成并发布. Check Actions and the client status, then copy your private link from 订阅地址. Treat it as a password.
 
 ## Upgrade and limits
 
@@ -42,8 +46,13 @@ For a public GitHub INI repository you administer, add these encrypted Worker se
 
 Set a JSON Push webhook on the source repository to https://YOUR-WORKER/webhook with TLS verification. Check recent deliveries. HTTP 202 means queued, 204 means ignored or duplicate. Check Admin for publication. Retry a failed delivery manually. On public sources you cannot administer, use manual generation. Changes inside a referenced list do not trigger INI regeneration. An active manual job can return 409. Re-deliver after completion. A newer signed push supersedes a pending automatic job.
 
-## Experimental offline profiles
+## Profiles and validation
 
-Surge, Loon, Quantumult X and sing-box need private node snapshots. Do not send them to Actions. On a trusted machine with Node 22 and Docker, build the same INI locally with the pinned Linux amd64 binary from scripts/job.sh. Verify the archive checksum there and extract subconverter-ng to .local/. Run the converter command from that script and npm run templates. Supply a Clash proxies YAML in .local/nodes.yaml with unique names and a JSON map of every public rule list URL to its ordered lines in .local/lists.json. Example entry {"https://example.org/a.list":["DOMAIN-SUFFIX,example.org"]}. Only DOMAIN, DOMAIN-SUFFIX, DOMAIN-KEYWORD, IP-CIDR and IP-CIDR6 are supported in snapshots. Never substitute samples for actual rules. Run node scripts/export.mjs, check the files and upload .local/export/profiles.json in your own Admin. This file contains node credentials. Keep local exports private. The four filenames are surge.conf, loon.conf, quantumult-x.conf and sing-box.json under the same authenticated path. Limit 16 MB combined. The server checks envelope, version and sections only. A template mismatch returns 409. Re-export after changing rules or providers. The additional snapshots are independent of provider enable/disable and do not expire automatically.
+- mihomo.yaml refreshes providers on the client. Import shadowrocket.conf as a profile and manage nodes on the phone. These share one INI revision with ordered checks for groups, rule references and final policy. Clients fetch the referenced lists.
+- Experimental surge.conf and loon.conf use [Surge policy-path](https://manual.nssurge.com/policy-groups/policy-including.html) and [Loon remote filters](https://nsloon.app/docs/Node/nodefilter/). Under 高级设置 provide compatible native URLs for every enabled provider for that client. Save and refresh the profile. Use unique names in Loon. Missing URLs suppress partial dynamic profiles. A Clash URL may not work. iOS ignores process rules.
+- Actions expands plain text lists in order including duplicates, maps port rules and FINAL, and checks the content digest at upload. Allowed hosts are raw.githubusercontent.com, ruleset.skk.moe and ivelly.com. Missing, empty or unsupported lists preserve previous dynamic rules while the standard outputs can advance. For an intentionally empty list, add **; hub-allow-empty=https://example.org/file.list** on its own line in your INI with the exact URL. This only permits an empty response from that list. Host restrictions still apply. Regenerate when list contents change.
+- Quantumult X and sing-box are offline experiments only. Upload one snapshot per client. Mismatched versions are rejected. Dynamic profiles take priority. Snapshots contain credentials and do not track provider changes. Keep them private.
+
+On a trusted machine with Node 22 and Docker, build the same INI locally with the pinned Linux amd64 binary from scripts/job.sh. Verify the archive checksum there and extract subconverter-ng to .local/. Run the converter command from that script and npm run templates && node scripts/compile-rules.mjs. Supply a Clash proxies YAML in .local/nodes.yaml with unique names and a JSON map of every public rule list URL to its ordered lines in .local/lists.json. Example entry {"https://example.org/a.list":["DOMAIN-SUFFIX,example.org"]}. Only DOMAIN, DOMAIN-SUFFIX, DOMAIN-KEYWORD, IP-CIDR and IP-CIDR6 are supported in snapshots. Never substitute samples for actual rules. Run node scripts/export.mjs quanx / node scripts/export.mjs singbox, check the files and upload .local/export/*.upload.json in your own Admin. This file contains node credentials. Keep local exports private. The four filenames are surge.conf, loon.conf, quantumult-x.conf and sing-box.json under the same authenticated path. Limit 16 MB per upload. The server checks envelope, version and sections only. A template mismatch returns 409. Re-export after changing rules or providers. The additional snapshots are independent of provider enable/disable and do not expire automatically.
 
 Unsupported empty groups or missing rules can fail conversion. sing-box uses reject actions for reject-only policies and omits optional REJECT choices in selectors. Regex syntax must be compatible with JavaScript. Review protocol support and group options in each client. Use trusted inputs only.

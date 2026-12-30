@@ -62,6 +62,10 @@ jobs:
       - name: Deploy reviewed revision
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          HUB_FORK: ${{ github.repository }}
+          HUB_BUCKET: ${{ vars.HUB_BUCKET }}
+          HUB_WORKER: ${{ vars.HUB_WORKER }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"

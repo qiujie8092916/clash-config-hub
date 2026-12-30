@@ -1,4 +1,6 @@
 import './names.mjs'
+import './bootstrap.mjs'
+import {compile} from '../scripts/compile-rules.mjs'
 import {render} from '../scripts/render.mjs'
 import {Miniflare} from 'miniflare'
 import {build} from 'esbuild'
@@ -130,6 +132,48 @@ try{
   await rollback('templates',pub)
   assert.equal(await get(),old)
   assert.equal(await get('shadowrocket.conf'),bundle.mobile)
+  const d=bundle.desktop
+  await assert.rejects(compile(d,()=>''))
+  await assert.rejects(compile(d,()=>'UNKNOWN,example.invalid'))
+  const mapped=await compile(d,()=>'IP-CIDR,2001:db8::/32,no-resolve\nDST-PORT,22')
+  assert.match(mapped.text,/IP-CIDR6,2001:db8::\/32,[^\n]+,no-resolve\nDEST-PORT,22,/)
+  await assert.rejects(compile(d,()=>'IP-CIDR,2001:db8::/150'))
+  const rows='DOMAIN,example.invalid\nIP-CIDR,192.0.2.0/24,no-resolve'
+  const {meta,text}=await compile(d,()=>rows)
+  const upload=(digest,status)=>request('admin/native',status,{method:'PUT',headers:{authorization:'Bearer '+pub,'X-Rules-Digest':digest,'Content-Length':String(Buffer.byteLength(text))},body:text})
+  const data=sign({...bundle,native:meta})
+  await put('templates',data,422)
+  await upload('0'.repeat(64),422)
+  await upload(meta.digest,200)
+  await put('templates',data)
+  for(const n of [1,2,3]){
+    const input=make(n)
+    input.providers.forEach((p,i)=>Object.assign(p,{surgeUrl:'https://demo.invalid/s'+i,loonUrl:'https://demo.invalid/l'+i}))
+    await put('providers',input)
+    for(const file of ['surge.conf','loon.conf']){
+      const body=await get(file)
+      assert.equal(body.split('[Rule]\n')[1],text)
+      assert.equal(body.split('demo.invalid/').length,n+1)
+      assert(body.includes('demo.invalid/'+file[0]+'0'))
+      for(const group of d['proxy-groups'])assert(body.includes('\n'+group.name+' = '))
+    }
+    delete input.providers[0].loonUrl
+    await put('providers',input)
+    await get('loon.conf',404)
+    await get('surge.conf')
+  }
+  const snapshot=(files,status)=>request('admin/exports',status,{method:'PUT',headers:auth,body:JSON.stringify({template:data.version,files})})
+  const loon='[Proxy]\n[Rule]\nFINAL,DIRECT'
+  await snapshot({'loon.conf':loon},200)
+  await snapshot({'loon.conf':'bad'},422)
+  await snapshot({'quantumult-x.conf':'[server_local]\n[filter_local]'},200)
+  assert.equal(await get('loon.conf'),loon)
+  const before=await get('surge.conf')
+  await put('templates',sign({...bundle,nativeError:true}))
+  assert.equal(await get('surge.conf'),before)
+  assert(JSON.parse(await links({list:true})).versions['surge.conf'].stale)
+  await get('loon.conf',409)
+  await put('providers',{providers})
   const bucket=await mf.getR2Bucket('CONFIG')
   await bucket.put('templates.json',JSON.stringify({current:{},previous:bundle}))
   assert.equal(await get(),old)

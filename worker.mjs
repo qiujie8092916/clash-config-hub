@@ -1,3 +1,4 @@
+import {attachRules,advanceNative,available,storeRules,joinStream,targets} from './scripts/native.mjs'
 import revision from './revision.mjs'
 import {snapshots,extra} from './scripts/snapshots.mjs'
 import {hook} from './scripts/hook.mjs'
@@ -35,7 +36,7 @@ async function update(req,env,which,ui=false){
       if(text.length>1000000)return reply(413)
       current=JSON.parse(text)
     }
-    if(templates)await verify(current)
+    if(templates){await verify(current);await attachRules(bucket,current);advanceNative(state,current)}
     else {
       sources(current)
       if(ui){
@@ -47,7 +48,7 @@ async function update(req,env,which,ui=false){
   }catch{return reply(422)}
   if(JSON.stringify(state.current)===JSON.stringify(current))return reply(200,'unchanged')
   // A single conditional R2 write commits both client formats and the previous version.
-  const saved=await bucket.put(key,JSON.stringify({current,previous:state.current}),{
+  const saved=await bucket.put(key,JSON.stringify({current,previous:state.current,...(templates?{clients:state.clients,source:state.source}: {})}),{
     onlyIf:prior?{etagMatches:prior.etag}:{etagDoesNotMatch:'*'}
   })
   return saved?reply(200,'saved'):reply(409)
@@ -81,9 +82,14 @@ export default {
         if(x.list===true){
           const obj=await env.CONFIG.get('exports.json')
           const snapshot=obj?await obj.json():{}
-          const version=(await templatesState(env)).current.version
-          const ready=[snapshot.current,snapshot.previous].some(s=>s?.template===version)
-          return send({count:tokens.length,files:['mihomo.yaml','shadowrocket.conf',...(ready?extra:[])]})
+          const state=await templatesState(env)
+          const input=await (await env.CONFIG.get('providers.json'))?.json()
+          const live=available(state,input?.current)
+          const matching=[snapshot.current,snapshot.previous].find(x=>x?.template===state.current.version)
+          const ready=extra.filter(f=>live[f]||matching?.files?.[f])
+          const result={count:tokens.length,files:['mihomo.yaml','shadowrocket.conf',...ready]}
+          if(ready.length)result.versions=Object.fromEntries(ready.map(f=>[f,{dynamic:!!live[f],stale:(live[f]?.version||matching?.template)!==state.current.version}]))
+          return send(result)
         }
         if(!Number.isInteger(x.index)||!tokens[x.index]||!['mihomo.yaml','shadowrocket.conf',...extra].includes(x.file))return reply(400)
         return send({url:u.origin+'/'+tokens[x.index]+'/'+x.file})
@@ -104,6 +110,10 @@ export default {
       if(!['PUT','POST'].includes(req.method))return reply(405)
       return await update(req,env,'providers',true)
     }
+    if(u.pathname==='/admin/native'&&req.method==='PUT'){
+      if(!await allowed(req.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1],env.PUBLISH_TOKEN))return reply(403)
+      return storeRules(req,env.CONFIG,reply)
+    }
     const admin=u.pathname.match(/^\/admin\/(templates|providers)(\/rollback)?$/)
     if(admin){
       const token=req.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1]
@@ -118,12 +128,22 @@ export default {
     if(!(await Promise.all(tokens.map(t=>allowed(m[1],t)))).some(Boolean))return reply(403)
     const mobile=m[2]==='shadowrocket.conf'
     const state=await templatesState(env)
+    if(targets.includes(m[2])){
+      const input=await (await env.CONFIG.get('providers.json'))?.json()
+      const live=available(state,input?.current)[m[2]]
+      if(live){
+        const blob=await env.CONFIG.get('rules/'+live.digest)
+        if(!blob)return reply(503)
+        return reply(200,req.method==='HEAD'?null:joinStream(live.header,blob.body),'text/plain',{'X-Template-Version':live.version})
+      }
+    }
     if(extra.includes(m[2])){
       const obj=await env.CONFIG.get('exports.json')
       if(!obj)return reply(404)
       const {current,previous}=await obj.json()
       const chosen=[current,previous].find(x=>x?.template===state.current.version)
       if(!chosen)return reply(409)
+      if(!chosen.files[m[2]])return reply(404)
       return reply(200,req.method==='HEAD'?null:chosen.files[m[2]],m[2].endsWith('.json')?'application/json':'text/plain',{'X-Template-Version':chosen.template})
     }
     const input=mobile?null:(await (await env.CONFIG.get('providers.json')).json()).current

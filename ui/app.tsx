@@ -185,6 +185,16 @@ function validate(rows, requireEnabled = true) {
     } catch {}
     if (!url || !/^https:\/\/[^/\s]+\/\S+$/.test(r.url) || url.username || url.password || url.hash)
       throw Error('请粘贴完整的 HTTPS 订阅链接。')
+    for (const value of [r.surgeUrl, r.loonUrl]) {
+      if (value == null) continue
+      try {
+        const u = new URL(value)
+        if (!/^https:\/\//.test(value) || /[\s,"\\#]/.test(value) || u.username || u.password)
+          throw Error()
+      } catch {
+        throw Error('Surge 和 Loon 请填写 HTTPS 地址，逗号等特殊字符需要编码。')
+      }
+    }
     if (r.interval != null && (!Number.isSafeInteger(r.interval) || r.interval < 1))
       throw Error('更新间隔必须为正整数。')
     ids.add(r.name.toLowerCase())
@@ -211,7 +221,16 @@ function Edit({ item, save, close }) {
       action={item.add ? '添加到列表' : '完成编辑'}
       submit={() => {
         const x = { ...r }
-        for (const k of ['url', 'name', 'userAgent', 'path', 'interval', 'prefix']) {
+        for (const k of [
+          'url',
+          'surgeUrl',
+          'loonUrl',
+          'name',
+          'userAgent',
+          'path',
+          'interval',
+          'prefix',
+        ]) {
           if (typeof x[k] === 'string' && k !== 'prefix') x[k] = x[k].trim()
           if (x[k] === '') delete x[k]
         }
@@ -245,6 +264,11 @@ function Edit({ item, save, close }) {
       <details className="rounded-lg border p-3">
         <summary className="font-medium">高级设置</summary>
         <div className="mt-4 grid gap-3">
+          <p className="text-xs">
+            可选。每个启用的来源都需提供对应客户端支持的 HTTPS 节点订阅。保存时不拉取节点。
+          </p>
+          <Secret label="Surge 节点地址" {...field('surgeUrl', 'Surge 节点地址', 'https://…')} />
+          <Secret label="Loon 节点地址" {...field('loonUrl', 'Loon 节点地址', 'https://…')} />
           <Field title="缓存路径">
             <Input {...field('path', '缓存路径', './proxies/' + (r.name || '名称') + '.yaml')} />
           </Field>
@@ -447,7 +471,8 @@ function Links({ api, tell, run, busy }) {
                   ? 'Clash Verge / ClashX Meta · 含供应商订阅'
                   : file === 'shadowrocket.conf'
                     ? 'Shadowrocket · 在配置页导入，节点由手机管理'
-                    : '实验室快照'}
+                    : (list.versions?.[file]?.dynamic ? '动态节点订阅' : '实验室快照') +
+                      (list.versions?.[file]?.stale ? ' · 沿用旧规则' : '')}
               </p>
             </div>
             <div className="flex gap-2">
@@ -485,7 +510,9 @@ function Links({ api, tell, run, busy }) {
         </div>
       ))}
       {list.files.length === 2 && (
-        <p className="text-xs">其他客户端地址会在实验室上传匹配当前规则版本的快照后显示。</p>
+        <p className="text-xs">
+          Surge 和 Loon 需要先生成规则，再在每个启用供应商的高级设置中填写相应节点地址。
+        </p>
       )}
     </section>
   )
@@ -1088,6 +1115,9 @@ function Dashboard({ api, data, logout, toggle }) {
                     <Workflow size={18} />
                     发布状态
                   </h2>
+                  {hub.nativeError && (
+                    <p role="alert">Surge / Loon 公开列表校验失败，保留上次有效版本。请查看运行记录。</p>
+                  )}
                   {hub.job?.run && repoRE.test(hub.job.repo) ? (
                     <Ext href={'https://github.com/' + hub.job.repo + '/actions/runs/' + hub.job.run}>
                       查看任务
@@ -1239,11 +1269,11 @@ function Dashboard({ api, data, logout, toggle }) {
                 ))}
               </div>
               <p>
-                上传由本地转换器生成的 profiles.json。快照包含私密节点信息，不会随供应商或规则自动更新。
+                上传由本地转换器生成的 *.upload.json。快照包含私密节点信息，不会随供应商或规则自动更新。
               </p>
               <label className="grid cursor-pointer justify-items-center gap-2 rounded-xl border border-dashed bg-surface px-3 py-9 text-center focus-within:ring-2 focus-within:ring-ring">
                 <FileJson className="text-brand" />
-                <strong>{file ? file.name : '选择 profiles.json'}</strong>
+                <strong>{file ? file.name : '选择 *.upload.json'}</strong>
                 <span className={subtle}>JSON 文件，最大 16 MB</span>
                 <input
                   key={file ? 'picked' : 'empty'}
@@ -1320,7 +1350,7 @@ function Dashboard({ api, data, logout, toggle }) {
                 if (file.size > 16000000) throw Error('文件超过 16 MB。')
                 await api('exports', 'PUT', file)
                 upload(null)
-                tell('四种客户端快照已发布。')
+                tell('客户端快照已发布。')
               },
             ],
             build: [

@@ -1,3 +1,4 @@
+import {attachRules,advanceNative,storeRules} from './native.mjs'
 import {automation} from './actions.mjs'
 import {createRemoteJWKSet,jwtVerify} from 'jose'
 const issuer='https://token.actions.githubusercontent.com'
@@ -11,7 +12,7 @@ export async function control(req,env,verify,starter,render){
  const j=state.job
  const save=async()=>!!await bucket.put('templates.json',JSON.stringify(state),{onlyIf:obj?{etagMatches:obj.etag}:{etagDoesNotMatch:'*'}})
  if(u.pathname==='/admin/hub'){
-  if(req.method==='GET')return send({automation:automation(env),job:j?{...j,phase:!active(j)&&phases.slice(0,4).includes(j.phase)?'timeout':j.phase}:null,version:state.current.version,previous:!!state.previous,source:state.source||env.RULES_URL,repository:env.RULES_REPO,upstream:env.HUB_UPSTREAM,upstreamBranch:env.HUB_BRANCH})
+  if(req.method==='GET')return send({automation:automation(env),nativeError:!!state.current.nativeError,job:j?{...j,phase:!active(j)&&phases.slice(0,4).includes(j.phase)?'timeout':j.phase}:null,version:state.current.version,previous:!!state.previous,source:state.source||env.RULES_URL,repository:env.RULES_REPO,upstream:env.HUB_UPSTREAM,upstreamBranch:env.HUB_BRANCH})
   if(req.method!=='POST')return send({},405)
   const x=await req.json()
   if(x.cancel&&active(j)&&x.cancel===j.task){j.phase='failed';return send({},await save()?200:409)}
@@ -19,10 +20,12 @@ export async function control(req,env,verify,starter,render){
   if(x.rollback){
     if(!state.previous)return send({},409)
     await verify(state.previous)
+    await attachRules(bucket,state.previous)
     const providers=await bucket.get('providers.json')
     if(providers)render(state.previous,(await providers.json()).current)
     ;[state.previous,state.current]=[state.current,state.previous]
     ;[state.previousSource,state.source]=[state.source,state.previousSource]
+    advanceNative(state,state.current)
     delete state.job
     return send({},await save()?200:409)
   }
@@ -40,6 +43,7 @@ export async function control(req,env,verify,starter,render){
  const ref='refs/heads/'+j.branch
  if(a.repository_id!==j.id||a.repository!==j.repo||a.sha!==j.sha||a.ref!==ref||a.actor!==j.repo.split('/')[0]||a.workflow_ref!==j.repo+'/.github/workflows/hub.yml@'+ref||a.event_name!=='workflow_dispatch'||(j.run&&j.run!==a.run_id))return send({},403)
  j.run=a.run_id
+ if(phase==='native'&&j.phase==='validating')return storeRules(req,bucket,(status)=>send({},status))
  if(phase==='failed'){j.phase='failed';return send({},await save()?200:409)}
  if(phases[phases.indexOf(j.phase)+1]!== (phase==='publish'?'published':phase)||phase==='published')return send({},409)
  j.phase=phase
@@ -56,9 +60,11 @@ export async function control(req,env,verify,starter,render){
    if(data.length>1000000)throw Error()
    const b=JSON.parse(data)
    await verify(b)
+   await attachRules(bucket,b)
    const providers=await bucket.get('providers.json')
    if(providers)render(b,(await providers.json()).current)
    if(state.current.version!==b.version){state.previous=state.current;state.previousSource=state.source;state.current=b}
+   advanceNative(state,b)
    state.source=j.url;j.phase='published'
   }
  }catch{j.phase='failed';await save();return send({},422)}
